@@ -10,7 +10,7 @@ tests/tmp/
 
 # 打包产物与体积较大的二进制（模型、离线 wheel、完整分享包放在 GitHub Releases）
 release/*-full.zip
-release/yimu-ai-translator-v1.0.0/
+release/yimu-ai-translator-v*/
 release/*.zip
 local-stt/models/sense-voice/model.int8.onnx
 local-stt/models/sense-voice/*.part

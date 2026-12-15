@@ -928,6 +928,7 @@ export class CaptionController {
     this.liveError = '';
     this.liveSeq = 0;
     this.overlay.removeNotice('live-error');
+    this.overlay.removeNotice('live-degraded');
     this.overlay.setNotice('live', { text: '正在开启 AI 听译…', tone: 'info', ttl: 0 });
     this.suppressNativeForLive();
     this.updateDockAnchor();
@@ -960,6 +961,7 @@ export class CaptionController {
       this.livePhase = 'listening';
     }
     const seq = message.seq !== undefined ? message.seq : (this.liveSeq += 1);
+    const degraded = Boolean(message.degraded);
     this.liveCount += 1;
     this.liveError = '';
     this.overlay.removeNotice('live');
@@ -969,12 +971,22 @@ export class CaptionController {
       {
         original: message.original || '',
         translation: message.translation || message.original || '',
-        degraded: Boolean(message.degraded),
+        degraded,
         loading: false,
       },
       9000,
     );
     this.overlay.trimEntriesByPrefix('live-', 2);
+    if (degraded) {
+      // The session keeps listening and retries automatically; explain why the caption is untranslated.
+      this.overlay.setNotice('live-degraded', {
+        text: '翻译服务暂时不可用，字幕暂时显示原文（会自动重试）',
+        tone: 'warn',
+        ttl: 8000,
+      });
+    } else {
+      this.overlay.removeNotice('live-degraded');
+    }
   }
 
   handleLiveStopped(message = {}) {
@@ -983,6 +995,7 @@ export class CaptionController {
     this.liveError = message.error ? String(message.error) : '';
     this.restoreNativeAfterLive();
     this.overlay.removeNotice('live');
+    this.overlay.removeNotice('live-degraded');
     this.overlay.removeEntriesByPrefix('live-');
     this.liveCount = 0;
 
@@ -1010,6 +1023,12 @@ export class CaptionController {
     this.suppressNativeForLive();
     if (this.liveError) {
       this.overlay.setNotice('live', { text: this.liveError, tone: 'warn', ttl: 0 });
+    } else if (live.degraded) {
+      this.overlay.setNotice('live-degraded', {
+        text: '翻译服务暂时不可用，字幕暂时显示原文（会自动重试）',
+        tone: 'warn',
+        ttl: 8000,
+      });
     } else if (this.liveCount === 0) {
       this.overlay.setNotice('live', {
         text: live.phase === 'processing' ? '正在识别语音…' : '正在聆听视频声音…',

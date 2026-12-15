@@ -645,12 +645,130 @@ ${text}` : text;
     });
     return output;
   }
+  async function translateGoogleChunk(settings, text, options = {}) {
+    const s = normalizeSettings(settings);
+    const source = s.sourceLang === "auto" ? "auto" : FREE_LANG_MAP[s.sourceLang] || s.sourceLang;
+    const target = FREE_LANG_MAP[s.targetLang] || s.targetLang;
+    const params = new URLSearchParams({ client: "gtx", sl: source, tl: target, dt: "t", q: text });
+    const url = `https://translate.googleapis.com/translate_a/single?${params.toString()}`;
+    let data;
+    try {
+      const response = await request(url, { method: "GET" }, { timeoutMs: 12e3, signal: options.signal, who: "\u514D\u8D39\u7FFB\u8BD1\u670D\u52A1" });
+      data = response.data;
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      if (error && (error.status === 429 || error.status === 403)) {
+        const friendly = freeErrorMessage(429, null);
+        throw new AiError(friendly.message, { status: error.status, code: friendly.code, fatal: false });
+      }
+      if (error && error.status === 400) {
+        throw new AiError("\u514D\u8D39\u5F15\u64CE\u6682\u4E0D\u652F\u6301\u8BE5\u8BED\u8A00\u7EC4\u5408\uFF0C\u8BF7\u5207\u6362\u8BED\u8A00\u6216\u6539\u7528 AI \u5F15\u64CE", {
+          status: 400,
+          code: "free_language",
+          fatal: false
+        });
+      }
+      throw error;
+    }
+    const segments = Array.isArray(data) && Array.isArray(data[0]) ? data[0] : null;
+    if (!segments) {
+      throw new AiError("\u514D\u8D39\u7FFB\u8BD1\u670D\u52A1\u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u5185\u5BB9\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF0C\u6216\u5728\u8BBE\u7F6E\u4E2D\u5207\u6362\u5230 AI \u5F15\u64CE", {
+        status: 502,
+        code: "free_error",
+        fatal: false
+      });
+    }
+    const translated = decodeEntities(
+      segments.map((part) => Array.isArray(part) && typeof part[0] === "string" ? part[0] : "").join("")
+    ).trim();
+    if (!translated) {
+      throw new AiError("\u514D\u8D39\u7FFB\u8BD1\u670D\u52A1\u8FD4\u56DE\u4E86\u7A7A\u7ED3\u679C\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF0C\u6216\u5728\u8BBE\u7F6E\u4E2D\u5207\u6362\u5230 AI \u5F15\u64CE", {
+        status: 502,
+        code: "free_error",
+        fatal: false
+      });
+    }
+    return translated;
+  }
+  var FREE_QUOTA_COOLDOWN_MS = 10 * 60 * 1e3;
+  var FREE_ERROR_COOLDOWN_MS = 20 * 1e3;
+  var FREE_GOOGLE_QUOTA_COOLDOWN_MS = 60 * 1e3;
+  var FREE_PROVIDERS = [
+    {
+      id: "mymemory",
+      label: "MyMemory",
+      translate: translateMyMemoryChunk,
+      quotaCooldownMs: FREE_QUOTA_COOLDOWN_MS,
+      errorCooldownMs: FREE_ERROR_COOLDOWN_MS
+    },
+    {
+      id: "google",
+      label: "Google",
+      translate: translateGoogleChunk,
+      quotaCooldownMs: FREE_GOOGLE_QUOTA_COOLDOWN_MS,
+      errorCooldownMs: FREE_ERROR_COOLDOWN_MS
+    }
+  ];
+  var freeProviderHealth = /* @__PURE__ */ new Map();
+  var lastFreeFailure = null;
+  function isFreeProviderReady(provider, now = Date.now()) {
+    const entry = freeProviderHealth.get(provider.id);
+    return !entry || entry.until <= now;
+  }
+  function markFreeProviderFailure(provider, error) {
+    const code = error && error.code;
+    if (code === "free_language") return;
+    const ms = code === "free_quota" ? provider.quotaCooldownMs : provider.errorCooldownMs;
+    if (!ms) return;
+    freeProviderHealth.set(provider.id, { until: Date.now() + ms, error });
+  }
+  function markFreeProviderSuccess(provider) {
+    freeProviderHealth.delete(provider.id);
+    lastFreeFailure = null;
+  }
+  function aggregateFreeError(errors, triedLabels) {
+    const last = errors[errors.length - 1];
+    const codes = errors.map((error) => error && error.code);
+    const details = Array.from(new Set(errors.map((error) => error && error.message || "\u672A\u77E5\u9519\u8BEF"))).join("\uFF1B");
+    const message = `\u514D\u8D39\u7FFB\u8BD1\u6682\u4E0D\u53EF\u7528\uFF08\u5DF2\u5C1D\u8BD5 ${triedLabels.join("\u3001")}\uFF09\uFF1A${details}`;
+    return new AiError(message, {
+      status: last && last.status || 0,
+      code: codes.includes("free_quota") ? "free_quota" : last && last.code || "free_error",
+      fatal: false
+    });
+  }
+  async function translateFreeChunk(settings, text, options = {}) {
+    const now = Date.now();
+    const ready = FREE_PROVIDERS.filter((provider) => isFreeProviderReady(provider, now));
+    if (!ready.length) {
+      if (lastFreeFailure) throw lastFreeFailure;
+      const friendly = freeErrorMessage(429, null);
+      throw new AiError(friendly.message, { status: 429, code: friendly.code, fatal: false });
+    }
+    const errors = [];
+    const tried = [];
+    for (const provider of ready) {
+      try {
+        const translated = await provider.translate(settings, text, options);
+        markFreeProviderSuccess(provider);
+        return translated;
+      } catch (error) {
+        if (isAbortError(error)) throw error;
+        markFreeProviderFailure(provider, error);
+        errors.push(error);
+        tried.push(provider.label);
+      }
+    }
+    const wrapped = aggregateFreeError(errors, tried);
+    lastFreeFailure = wrapped;
+    throw wrapped;
+  }
   async function translateWithFree(settings, text, options = {}) {
     const chunks = chunkForFree(text);
     if (!chunks.length) return "";
     const translatedChunks = [];
     for (let i = 0; i < chunks.length; i += 1) {
-      const translated = await translateMyMemoryChunk(settings, chunks[i].text, options);
+      const translated = await translateFreeChunk(settings, chunks[i].text, options);
       translatedChunks.push(translated);
     }
     return joinFreeTranslations(translatedChunks, chunks, settings.targetLang);
@@ -721,7 +839,7 @@ ${text}` : text;
     return { active: false, videos: 0, detected: false, segments: 0, startedAt: 0, hint: "", hintCode: "" };
   }
   function idleLive() {
-    return { active: false, tabId: null, phase: "", count: 0, error: "", startedAt: 0 };
+    return { active: false, tabId: null, phase: "", count: 0, error: "", degraded: false, startedAt: 0 };
   }
   function idleContentLive() {
     return { active: false, count: 0, phase: "", error: "" };
@@ -940,7 +1058,7 @@ ${text}` : text;
   async function refreshLiveState() {
     const res = await sendBg({ type: "GET_LIVE_STATE" });
     if (res && res.ok) {
-      state.live = res.live && res.live.active ? { ...idleLive(), ...res.live } : idleLive();
+      state.live = res.live && res.live.active ? { ...idleLive(), ...res.live, degraded: Boolean(res.live.degraded) } : idleLive();
       if (isLiveThisTab() && state.videoMode !== "live") {
         state.videoMode = "live";
         saveVideoMode("live");
@@ -1010,7 +1128,7 @@ ${text}` : text;
     const ai = state.settings.engine === "ai";
     pill.dataset.engine = ai ? "ai" : "free";
     $("enginePillText").textContent = ai ? "AI \u5F15\u64CE" : "\u6781\u901F\u5F15\u64CE";
-    pill.title = ai ? `\u5F53\u524D\uFF1AAI \u5927\u6A21\u578B${state.settings.chatModel ? `\uFF08${state.settings.chatModel}\uFF09` : ""} \xB7 \u70B9\u51FB\u66F4\u6362` : "\u5F53\u524D\uFF1A\u6781\u901F\u7FFB\u8BD1\uFF08\u514D\u8D39\uFF0C\u7528\u4E8E\u6587\u672C\u4E0E\u5B57\u5E55\u7FFB\u8BD1\uFF1BAI \u542C\u8BD1\u9700\u53E6\u914D\u8BED\u97F3\u8BC6\u522B\uFF09\xB7 \u70B9\u51FB\u66F4\u6362";
+    pill.title = ai ? `\u5F53\u524D\uFF1AAI \u5927\u6A21\u578B${state.settings.chatModel ? `\uFF08${state.settings.chatModel}\uFF09` : ""} \xB7 \u70B9\u51FB\u66F4\u6362` : "\u5F53\u524D\uFF1A\u6781\u901F\u7FFB\u8BD1\uFF08\u514D\u8D39\uFF0C\u81EA\u52A8\u56DE\u9000 MyMemory / Google \u516C\u5171\u63A5\u53E3\uFF1BAI \u542C\u8BD1\u9700\u53E6\u914D\u8BED\u97F3\u8BC6\u522B\uFF09\xB7 \u70B9\u51FB\u66F4\u6362";
   }
   function fillLanguageSelects() {
     const sourceSel = $("sourceLang");
@@ -1525,12 +1643,16 @@ ${text}` : text;
         const count = Number(state.live.count) || 0;
         const phase = state.live.phase || "";
         const error = state.live.error || "";
+        const degraded = Boolean(state.live.degraded);
         if (count > 0) title.textContent = `\u5B9E\u65F6\u542C\u8BD1\u4E2D \xB7 \u5DF2\u751F\u6210 ${count} \u6761`;
         else if (phase === "processing") title.textContent = "\u6B63\u5728\u8BC6\u522B\u8FD9\u4E00\u6BB5\u8BED\u97F3\u2026";
         else if (phase === "starting") title.textContent = "\u6B63\u5728\u5F00\u542F AI \u542C\u8BD1\u2026";
         else title.textContent = "\u6B63\u5728\u8046\u542C\u6807\u7B7E\u9875\u58F0\u97F3\u2026";
         if (error) {
           desc.textContent = error;
+          bar.classList.add("is-warn");
+        } else if (degraded && count > 0) {
+          desc.textContent = "\u7FFB\u8BD1\u670D\u52A1\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u6B63\u5728\u663E\u793A\u539F\u6587\uFF08\u6062\u590D\u540E\u81EA\u52A8\u7EE7\u7EED\u7FFB\u8BD1\uFF09";
           bar.classList.add("is-warn");
         } else if (count > 0) {
           desc.textContent = phase === "processing" ? "\u4E0B\u4E00\u53E5\u5B57\u5E55\u8BC6\u522B\u4E0E\u7FFB\u8BD1\u4E2D\u2026" : "\u53EF\u5207\u5230\u5176\u4ED6\u9875\u7B7E\uFF0C\u5B57\u5E55\u4F1A\u7EE7\u7EED\u663E\u793A\u5728\u89C6\u9891\u4E0B\u65B9";

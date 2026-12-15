@@ -100,6 +100,7 @@ export async function startServer() {
     sttIndex: 0,
     chatDelayMs: 160,
     sttDelayMs: 220,
+    chatFailStatus: 0,
   };
 
   const server = http.createServer(async (req, res) => {
@@ -136,6 +137,7 @@ export async function startServer() {
         const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
         if (Number.isFinite(body.chatDelayMs)) state.chatDelayMs = body.chatDelayMs;
         if (Number.isFinite(body.sttDelayMs)) state.sttDelayMs = body.sttDelayMs;
+        if (Number.isFinite(body.chatFailStatus)) state.chatFailStatus = body.chatFailStatus;
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -170,6 +172,10 @@ export async function startServer() {
         await sleep(state.chatDelayMs);
         if (authorization !== 'Bearer test-key') {
           sendJson(res, 401, { error: { message: 'Invalid test key' } });
+          return;
+        }
+        if (state.chatFailStatus) {
+          sendJson(res, state.chatFailStatus, { error: { message: 'Simulated translation failure' } });
           return;
         }
         const translations = texts.map((text) => {

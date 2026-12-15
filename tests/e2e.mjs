@@ -126,6 +126,7 @@ async function injectHarness(context) {
         }
 
         const mockLive = params.get('mockLive') === '1';
+        const mockDegraded = mockLive && params.get('mockDegraded') === '1';
         const noLocal = params.get('noLocal') === '1';
         const mockLocal = params.get('mockLocal') === '1';
         if (mockLive || noLocal || mockLocal) {
@@ -148,7 +149,15 @@ async function injectHarness(context) {
             if (message && message.type === 'GET_LIVE_STATE' && mockLive) {
               response = {
                 ok: true,
-                live: { active: true, tabId, phase: 'listening', count: 3, error: '', startedAt: Date.now() - 15000 },
+                live: {
+                  active: true,
+                  tabId,
+                  phase: 'listening',
+                  count: 3,
+                  error: '',
+                  degraded: mockDegraded,
+                  startedAt: Date.now() - 15000,
+                },
               };
             } else if (message && message.type === 'DETECT_LOCAL_STT' && (noLocal || mockLocal)) {
               response = { ok: true, local: localInfo };
@@ -216,6 +225,7 @@ async function openPopup(tab, options = {}) {
   await popup.setViewportSize({ width: 392, height: 596 });
   const extras = [];
   if (options.mockLive) extras.push('mockLive=1');
+  if (options.degraded) extras.push('mockDegraded=1');
   // Keep every popup deterministic: local STT detection is stubbed off unless a test opts into it.
   if (options.mockLocal) extras.push('mockLocal=1');
   else extras.push('noLocal=1');
@@ -984,6 +994,103 @@ try {
     await watcher.close();
   });
 
+  await step('offscreen pipeline keeps listening and emits degraded original captions when translation fails', async () => {
+    await fetch(`${server.baseUrl}/__reset`, { method: 'POST' }).catch(() => undefined);
+    await fetch(`${server.baseUrl}/__config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatFailStatus: 429 }),
+    });
+    let watcher = null;
+    let pipeline = null;
+    try {
+      const before = await logServer();
+      watcher = await ctx.newPage();
+      await watcher.goto(`chrome-extension://${extId}/offscreen.html?watcher=degraded`);
+      await watcher.evaluate(() => {
+        window.__events = [];
+        chrome.runtime.onMessage.addListener((message) => {
+          if (message && ['OFFSCREEN_STATUS', 'OFFSCREEN_SUBTITLE', 'OFFSCREEN_STOPPED'].includes(message.type)) {
+            window.__events.push({
+              type: message.type,
+              phase: message.phase,
+              count: message.count,
+              error: message.error || '',
+              original: message.original,
+              translation: message.translation,
+              degraded: Boolean(message.degraded),
+            });
+          }
+        });
+      });
+
+      pipeline = await ctx.newPage();
+      await pipeline.goto(`chrome-extension://${extId}/offscreen.html?pipeline-test=1`);
+      await pipeline.waitForLoadState('domcontentloaded');
+      await sleep(250);
+
+      const startRes = await watcher.evaluate(async (settings) => {
+        try {
+          return await chrome.runtime.sendMessage({
+            target: 'offscreen',
+            type: 'OFFSCREEN_START',
+            tabId: 987654322,
+            streamId: 'synthetic-stream-degraded',
+            settings,
+          });
+        } catch (error) {
+          return { ok: false, error: String((error && error.message) || error) };
+        }
+      }, baseSettings);
+      assert.equal(startRes.ok, true, `pipeline start failed: ${JSON.stringify(startRes)}`);
+
+      let events = [];
+      let subs = [];
+      const deadline = Date.now() + 28000;
+      while (Date.now() < deadline) {
+        events = await watcher.evaluate(() => window.__events || []);
+        subs = events.filter((e) => e.type === 'OFFSCREEN_SUBTITLE');
+        if (subs.length >= 2) break;
+        await sleep(300);
+      }
+      assert.ok(subs.length >= 2, `expected >=2 degraded subtitles while translation fails, got ${JSON.stringify(events)}`);
+      assert.deepEqual(subs.slice(0, 2).map((s) => s.original), ['Hello world', 'Every frame, understood.']);
+      for (const sub of subs.slice(0, 2)) {
+        assert.equal(sub.degraded, true, 'translation failure should emit a degraded caption');
+        assert.equal(sub.translation, sub.original, 'degraded caption should show the original transcript');
+      }
+      assert.equal(events.some((e) => e.type === 'OFFSCREEN_STOPPED'), false, 'non-fatal translation failures must not stop listening');
+      assert.ok(
+        events.some((e) => e.type === 'OFFSCREEN_STATUS' && e.phase === 'listening' && !e.error),
+        'session should return to listening after a failed translation',
+      );
+      const after = await logServer();
+      const chats = after.chatRequests.slice(before.chatRequests.length);
+      assert.ok(chats.length >= 2, `expected >=2 failed translation attempts, got ${chats.length}`);
+      assert.ok(after.sttRequests.length - before.sttRequests.length >= 2, 'STT should keep running while translation fails');
+    } finally {
+      if (watcher) {
+        await watcher
+          .evaluate(async () => {
+            try {
+              await chrome.runtime.sendMessage({ target: 'offscreen', type: 'OFFSCREEN_STOP' });
+            } catch {
+              // Ignore.
+            }
+          })
+          .catch(() => undefined);
+        await sleep(300);
+      }
+      await fetch(`${server.baseUrl}/__config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chatFailStatus: 0 }),
+      }).catch(() => undefined);
+      if (pipeline) await pipeline.close().catch(() => undefined);
+      if (watcher) await watcher.close().catch(() => undefined);
+    }
+  });
+
   await step('content live overlay shows notices, rolling bilingual live captions anchored to the video, degraded fallback and errors', async () => {
     await videoPage.bringToFront();
     await videoPage.evaluate(() => {
@@ -1032,6 +1139,12 @@ try {
     overlay = await waitForCaps(videoPage, (caps) => caps.some((c) => c.degraded), 4000);
     assert.equal(overlay.caps.length, 2);
     assert.match(overlay.caps.find((c) => c.degraded).badge, /翻译暂不可用/);
+    overlay = await waitForOverlayNotice(videoPage, /翻译服务暂时不可用，字幕暂时显示原文/);
+    const degradedNotice = overlay.notices.find((n) => /翻译服务暂时不可用，字幕暂时显示原文/.test(n.text));
+    assert.ok(degradedNotice, `expected degraded translation notice, got ${JSON.stringify(overlay.notices)}`);
+    assert.match(degradedNotice.cls, /is-warn/);
+    await sleep(350);
+    await videoPage.screenshot({ path: path.join(shotsDir, 'video-live-degraded.png') });
 
     res = await sendToContent(videoTab.id, { type: 'LIVE_STOPPED', reason: 'user', error: '' });
     assert.equal(res.ok, true);
@@ -1068,6 +1181,30 @@ try {
     assert.equal(await popup.locator('#tabLiveDot').isVisible(), true);
     assert.equal(await popup.locator('.mode-card[data-mode="live"]').isDisabled(), true);
     await popup.screenshot({ path: path.join(shotsDir, 'popup-video-live.png') });
+    await closePopup(popup);
+    popup = null;
+  });
+
+  await step('popup warns when live translation is degraded to original text', async () => {
+    popup = await openPopup(videoTab, { mockLive: true, degraded: true });
+    await popup.bringToFront();
+    await popup.locator('.tab[data-view="video"]').click();
+    await sleep(450);
+    await popup.bringToFront();
+    await sleep(300);
+    await popup.waitForFunction(
+      () => /实时听译中 · 已生成 3 条/.test(document.getElementById('sessionTitle')?.textContent || ''),
+      null,
+      { timeout: 4000 },
+    );
+    await popup.waitForFunction(
+      () => /翻译服务暂时不可用，正在显示原文/.test(document.getElementById('sessionDesc')?.textContent || ''),
+      null,
+      { timeout: 4000 },
+    );
+    assert.match(await popup.locator('#sessionBar').getAttribute('class'), /is-warn/);
+    assert.equal((await popup.locator('#captionBtnText').innerText()).trim(), '停止 AI 听译');
+    await popup.screenshot({ path: path.join(shotsDir, 'popup-video-live-degraded.png') });
     await closePopup(popup);
     popup = null;
   });

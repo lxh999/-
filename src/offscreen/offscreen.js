@@ -318,19 +318,21 @@ async function processSegment(sess, blob) {
     });
   } catch (error) {
     if (isAbortError(error) || !sess.active || sess.stopped) return;
-    await handlePipelineError(sess, error, 'stt', '');
+    await handlePipelineError(sess, error);
     return;
   }
 
   if (!sess.active || sess.stopped || session !== sess) return;
+  // Only STT failures count towards the auto-stop streak; a successful transcription resets it.
+  sess.consecutiveErrors = 0;
   if (!original) {
-    sess.consecutiveErrors = 0;
     await reportStatus(sess, 'listening');
     return;
   }
 
   let translation = original;
   let degraded = false;
+  let fatalTranslateError = '';
   if (!sameLanguage(sess.settings.sourceLang, sess.settings.targetLang)) {
     try {
       const result = await translateTexts(sess.settings, [original], {
@@ -342,13 +344,17 @@ async function processSegment(sess, blob) {
       translation = String((result && result[0]) || '').trim();
     } catch (error) {
       if (isAbortError(error) || !sess.active || sess.stopped) return;
-      await handlePipelineError(sess, error, 'translate', original);
-      return;
+      // Non-fatal translation errors (free quota, transient network/rate limit) must not stop
+      // listening: show the original transcript with a degraded badge and retry next segment.
+      degraded = true;
+      translation = original;
+      const detail = (error && error.message) || '未知错误';
+      if (error && error.fatal) fatalTranslateError = `字幕翻译失败：${detail}`;
+      else console.warn('[译幕] 实时字幕翻译暂时不可用，先显示原文：', detail);
     }
   }
 
   if (!sess.active || sess.stopped || session !== sess) return;
-  sess.consecutiveErrors = 0;
   if (!translation) {
     await reportStatus(sess, 'listening');
     return;
@@ -363,30 +369,23 @@ async function processSegment(sess, blob) {
     translation,
     degraded,
   });
-  sess.contextLines.push({ original, translation });
-  if (sess.contextLines.length > 2) sess.contextLines.shift();
+  if (!degraded) {
+    sess.contextLines.push({ original, translation });
+    if (sess.contextLines.length > 2) sess.contextLines.shift();
+  }
+  if (fatalTranslateError) {
+    // Configuration errors (invalid API key, no balance) cannot recover by retrying.
+    await failSession(sess, fatalTranslateError);
+    return;
+  }
   await reportStatus(sess, 'listening');
 }
 
-async function handlePipelineError(sess, error, stage, partialOriginal) {
+async function handlePipelineError(sess, error) {
   if (isAbortError(error) || !sess.active || sess.stopped) return;
   sess.consecutiveErrors += 1;
   const fatal = Boolean(error && error.fatal);
-  const label = stage === 'stt' ? '语音识别失败' : '字幕翻译失败';
-  const message = `${label}：${(error && error.message) || '未知错误'}`;
-
-  if (stage === 'translate' && partialOriginal) {
-    sess.count += 1;
-    await notifyBg({
-      type: 'OFFSCREEN_SUBTITLE',
-      tabId: sess.tabId,
-      seq: sess.seq,
-      original: partialOriginal,
-      translation: partialOriginal,
-      degraded: true,
-    });
-  }
-
+  const message = `语音识别失败：${(error && error.message) || '未知错误'}`;
   if (fatal || sess.consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
     await failSession(sess, fatal ? message : `${message}（连续失败，已停止听译）`);
     return;

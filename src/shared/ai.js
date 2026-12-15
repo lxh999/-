@@ -526,12 +526,146 @@ function joinFreeTranslations(translations, chunks, targetLang) {
   return output;
 }
 
+/** Translate one chunk through Google's public translate endpoint (fallback free provider). */
+async function translateGoogleChunk(settings, text, options = {}) {
+  const s = normalizeSettings(settings);
+  const source = s.sourceLang === 'auto' ? 'auto' : FREE_LANG_MAP[s.sourceLang] || s.sourceLang;
+  const target = FREE_LANG_MAP[s.targetLang] || s.targetLang;
+  const params = new URLSearchParams({ client: 'gtx', sl: source, tl: target, dt: 't', q: text });
+  const url = `https://translate.googleapis.com/translate_a/single?${params.toString()}`;
+  let data;
+  try {
+    const response = await request(url, { method: 'GET' }, { timeoutMs: 12000, signal: options.signal, who: '免费翻译服务' });
+    data = response.data;
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    if (error && (error.status === 429 || error.status === 403)) {
+      const friendly = freeErrorMessage(429, null);
+      throw new AiError(friendly.message, { status: error.status, code: friendly.code, fatal: false });
+    }
+    if (error && error.status === 400) {
+      throw new AiError('免费引擎暂不支持该语言组合，请切换语言或改用 AI 引擎', {
+        status: 400,
+        code: 'free_language',
+        fatal: false,
+      });
+    }
+    throw error;
+  }
+  const segments = Array.isArray(data) && Array.isArray(data[0]) ? data[0] : null;
+  if (!segments) {
+    throw new AiError('免费翻译服务返回了无法解析的内容，请稍后重试，或在设置中切换到 AI 引擎', {
+      status: 502,
+      code: 'free_error',
+      fatal: false,
+    });
+  }
+  const translated = decodeEntities(
+    segments.map((part) => (Array.isArray(part) && typeof part[0] === 'string' ? part[0] : '')).join(''),
+  ).trim();
+  if (!translated) {
+    throw new AiError('免费翻译服务返回了空结果，请稍后重试，或在设置中切换到 AI 引擎', {
+      status: 502,
+      code: 'free_error',
+      fatal: false,
+    });
+  }
+  return translated;
+}
+
+const FREE_QUOTA_COOLDOWN_MS = 10 * 60 * 1000;
+const FREE_ERROR_COOLDOWN_MS = 20 * 1000;
+const FREE_GOOGLE_QUOTA_COOLDOWN_MS = 60 * 1000;
+
+const FREE_PROVIDERS = [
+  {
+    id: 'mymemory',
+    label: 'MyMemory',
+    translate: translateMyMemoryChunk,
+    quotaCooldownMs: FREE_QUOTA_COOLDOWN_MS,
+    errorCooldownMs: FREE_ERROR_COOLDOWN_MS,
+  },
+  {
+    id: 'google',
+    label: 'Google',
+    translate: translateGoogleChunk,
+    quotaCooldownMs: FREE_GOOGLE_QUOTA_COOLDOWN_MS,
+    errorCooldownMs: FREE_ERROR_COOLDOWN_MS,
+  },
+];
+
+/** provider id -> { until, error } — a failed provider is skipped for a short cooldown. */
+const freeProviderHealth = new Map();
+let lastFreeFailure = null;
+
+function resetFreeProviderHealth() {
+  freeProviderHealth.clear();
+  lastFreeFailure = null;
+}
+
+function isFreeProviderReady(provider, now = Date.now()) {
+  const entry = freeProviderHealth.get(provider.id);
+  return !entry || entry.until <= now;
+}
+
+function markFreeProviderFailure(provider, error) {
+  const code = error && error.code;
+  if (code === 'free_language') return;
+  const ms = code === 'free_quota' ? provider.quotaCooldownMs : provider.errorCooldownMs;
+  if (!ms) return;
+  freeProviderHealth.set(provider.id, { until: Date.now() + ms, error });
+}
+
+function markFreeProviderSuccess(provider) {
+  freeProviderHealth.delete(provider.id);
+  lastFreeFailure = null;
+}
+
+function aggregateFreeError(errors, triedLabels) {
+  const last = errors[errors.length - 1];
+  const codes = errors.map((error) => error && error.code);
+  const details = Array.from(new Set(errors.map((error) => (error && error.message) || '未知错误'))).join('；');
+  const message = `免费翻译暂不可用（已尝试 ${triedLabels.join('、')}）：${details}`;
+  return new AiError(message, {
+    status: (last && last.status) || 0,
+    code: codes.includes('free_quota') ? 'free_quota' : (last && last.code) || 'free_error',
+    fatal: false,
+  });
+}
+
+async function translateFreeChunk(settings, text, options = {}) {
+  const now = Date.now();
+  const ready = FREE_PROVIDERS.filter((provider) => isFreeProviderReady(provider, now));
+  if (!ready.length) {
+    if (lastFreeFailure) throw lastFreeFailure;
+    const friendly = freeErrorMessage(429, null);
+    throw new AiError(friendly.message, { status: 429, code: friendly.code, fatal: false });
+  }
+  const errors = [];
+  const tried = [];
+  for (const provider of ready) {
+    try {
+      const translated = await provider.translate(settings, text, options);
+      markFreeProviderSuccess(provider);
+      return translated;
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      markFreeProviderFailure(provider, error);
+      errors.push(error);
+      tried.push(provider.label);
+    }
+  }
+  const wrapped = aggregateFreeError(errors, tried);
+  lastFreeFailure = wrapped;
+  throw wrapped;
+}
+
 async function translateWithFree(settings, text, options = {}) {
   const chunks = chunkForFree(text);
   if (!chunks.length) return '';
   const translatedChunks = [];
   for (let i = 0; i < chunks.length; i += 1) {
-    const translated = await translateMyMemoryChunk(settings, chunks[i].text, options);
+    const translated = await translateFreeChunk(settings, chunks[i].text, options);
     translatedChunks.push(translated);
   }
   return joinFreeTranslations(translatedChunks, chunks, settings.targetLang);
@@ -662,6 +796,8 @@ export async function testConnection(settings, options = {}) {
 export const __internals = {
   request,
   translateMyMemoryChunk,
+  translateGoogleChunk,
   translateWithFree,
   joinFreeTranslations,
+  resetFreeProviderHealth,
 };

@@ -8,8 +8,8 @@
 
 ## 直接下载
 
-- **完整分享包（推荐）**：[`yimu-ai-translator-v1.0.0-full.zip`](https://github.com/lxh999/-/releases/download/v1.0.0/yimu-ai-translator-v1.0.0-full.zip)（约 209 MB）——含可直接加载的扩展、本地语音识别模型与离线安装包、源码、测试和文档。首次使用请按 [`START-HERE.md`](START-HERE.md) 操作。
-- **仅扩展本体**：[`yimu-ai-translator-v1.0.0.zip`](https://github.com/lxh999/-/releases/download/v1.0.0/yimu-ai-translator-v1.0.0.zip)（约 200 KB）。
+- **完整分享包（推荐）**：[`yimu-ai-translator-v1.0.1-full.zip`](https://github.com/lxh999/-/releases/download/v1.0.1/yimu-ai-translator-v1.0.1-full.zip)（约 209 MB）——含可直接加载的扩展、本地语音识别模型与离线安装包、源码、测试和文档。首次使用请按 [`START-HERE.md`](START-HERE.md) 操作。
+- **仅扩展本体**：[`yimu-ai-translator-v1.0.1.zip`](https://github.com/lxh999/-/releases/download/v1.0.1/yimu-ai-translator-v1.0.1.zip)（约 200 KB）。
 - 全部版本与更新记录见 [Releases](https://github.com/lxh999/-/releases)。
 
 > 本仓库保存源码与文档（不含 228 MB 模型、离线 wheel 与打包产物）；模型、离线依赖包和完整分享包都在上面的 Release 附件里。从仓库克隆源码后如需本地听译，请按 `local-stt/README.md` 运行 `setup.bat`（或下载完整分享包），再执行 `npm install` 恢复依赖。
@@ -29,7 +29,7 @@
 - 两种模式互斥；AI 听译运行时会隐藏原生字幕轨/网页字幕避免重叠，停止后自动恢复。
 
 **设置（第三个页签）**
-- 免费引擎：开箱即用（MyMemory 公共接口），无需 Key，适用于文本、划词、整页与视频自带字幕的翻译，有每日额度。**它不包含语音识别**：视频自带字幕时用「字幕翻译」即可，无需任何配置；无字幕视频用「AI 听译」时需要语音识别——可以配置下方 STT 服务，也可以直接启动项目自带的本地模型（`local-stt/start.bat`，扩展会自动发现，无需填写任何配置）。
+- 免费引擎：开箱即用（自动在 MyMemory 与 Google 公共翻译接口之间回退），无需 Key，适用于文本、划词、整页与视频自带字幕的翻译，有每日额度。**它不包含语音识别**：视频自带字幕时用「字幕翻译」即可，无需任何配置；无字幕视频用「AI 听译」时需要语音识别——可以配置下方 STT 服务，也可以直接启动项目自带的本地模型（`local-stt/start.bat`，扩展会自动发现，无需填写任何配置）。
 - AI 引擎：任意 OpenAI 兼容接口，内置 OpenAI / DeepSeek / Groq 预设，也可自定义 Base URL 与模型。
   - 翻译走 `/chat/completions`（批量 JSON 输出，解析失败自动二分重试或回退逐句直译）。
   - 听译走 `/audio/transcriptions`（multipart 上传音频分段，`whisper-1` 等模型）。
@@ -39,7 +39,7 @@
 
 ## 本地语音识别（AI 听译零 Key · 离线）
 
-项目自带 `local-stt/`：用 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 在本地运行阿里 [SenseVoice-Small](https://github.com/QwenAudio/SenseVoice) 的 int8 ONNX 模型（234M 参数，约 228 MB），并包装成 OpenAI 兼容的 `/v1/audio/transcriptions` 接口。中文（含粤语）、英、日、韩自动识别；**音频不出本机**；翻译仍由扩展当前引擎完成（免费 MyMemory 或 AI 大模型）。
+项目自带 `local-stt/`：用 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 在本地运行阿里 [SenseVoice-Small](https://github.com/QwenAudio/SenseVoice) 的 int8 ONNX 模型（234M 参数，约 228 MB），并包装成 OpenAI 兼容的 `/v1/audio/transcriptions` 接口。中文（含粤语）、英、日、韩自动识别；**音频不出本机**；翻译仍由扩展当前引擎完成（免费极速引擎（MyMemory / Google 自动回退）或 AI 大模型）。
 
 | 项目 | 说明 |
 | --- | --- |
@@ -69,14 +69,14 @@
 
 **方式 A：直接加载已打包产物（推荐）**
 
-1. 解压 `release/yimu-ai-translator-v1.0.0.zip` 到任意固定目录（或直接使用仓库里的 `dist/` 目录）。
+1. 解压 `release/yimu-ai-translator-v1.0.1.zip` 到任意固定目录（或直接使用仓库里的 `dist/` 目录）。
 2. 打开 `chrome://extensions/`（Edge 为 `edge://extensions/`），打开右上角「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择解压后的目录（含 `manifest.json` 的那一层）。
 4. 建议在扩展菜单里把「译幕」固定到工具栏，并刷新已经打开的网页使内容脚本生效。
 
 > 需要 Chrome / Edge 116 及以上版本（使用了 Offscreen Document 与 Popover API）。
 >
-> 可选：如需离线/免 Key 的 AI 听译，使用项目自带的 `local-stt/`（见上文「本地语音识别」）；本工作区已安装好依赖与模型，`release/yimu-ai-translator-v1.0.0.zip` 只包含扩展本体。
+> 可选：如需离线/免 Key 的 AI 听译，使用项目自带的 `local-stt/`（见上文「本地语音识别」）；本工作区已安装好依赖与模型，`release/yimu-ai-translator-v1.0.1.zip` 只包含扩展本体。
 
 **方式 B：从源码构建**
 
@@ -84,7 +84,7 @@
 npm install
 npm run icons     # 重新生成图标（可选）
 npm run build     # 输出 dist/
-npm run package   # 构建并生成 release/yimu-ai-translator-v1.0.0.zip
+npm run package   # 构建并生成 release/yimu-ai-translator-v1.0.1.zip
 ```
 
 **方式 C：分享给他人（完整项目包）**
@@ -93,7 +93,7 @@ npm run package   # 构建并生成 release/yimu-ai-translator-v1.0.0.zip
 npm run package:share   # 先重新构建扩展与安装 zip，再打包完整分享包
 ```
 
-生成 `release/yimu-ai-translator-v1.0.0-full.zip`（约 210 MB）：一个压缩文件里同时包含可直接加载的 `dist/`、仅扩展的安装包 `release/yimu-ai-translator-v1.0.0.zip`、`local-stt/`（服务脚本、228 MB SenseVoice 模型以及 Windows x64 Python 3.12/3.13 的离线 wheel）、源码、测试、界面截图、本 README 和面向使用者的 [`START-HERE.md`](START-HERE.md) 快速上手说明。为了方便在不同电脑上使用，包内不包含 `node_modules/`（`npm install` 恢复）、`local-stt/.venv/`（对方运行 `local-stt\setup.bat` 自动生成）和 `.workbuddy/`。收到压缩包的人按 `START-HERE.md` 操作即可：加载 `dist/` 安装扩展；需要 AI 听译时，先双击 `local-stt\setup.bat`（包内已带模型与离线 wheel，Python 3.12/3.13 无需联网），再双击 `start.bat`。
+生成 `release/yimu-ai-translator-v1.0.1-full.zip`（约 210 MB）：一个压缩文件里同时包含可直接加载的 `dist/`、仅扩展的安装包 `release/yimu-ai-translator-v1.0.1.zip`、`local-stt/`（服务脚本、228 MB SenseVoice 模型以及 Windows x64 Python 3.12/3.13 的离线 wheel）、源码、测试、界面截图、本 README 和面向使用者的 [`START-HERE.md`](START-HERE.md) 快速上手说明。为了方便在不同电脑上使用，包内不包含 `node_modules/`（`npm install` 恢复）、`local-stt/.venv/`（对方运行 `local-stt\setup.bat` 自动生成）和 `.workbuddy/`。收到压缩包的人按 `START-HERE.md` 操作即可：加载 `dist/` 安装扩展；需要 AI 听译时，先双击 `local-stt\setup.bat`（包内已带模型与离线 wheel，Python 3.12/3.13 无需联网），再双击 `start.bat`。
 
 ## 配置 AI（可选）
 
@@ -106,7 +106,7 @@ npm run package:share   # 先重新构建扩展与安装 zip，再打包完整�
    - 本地服务（Ollama / LM Studio / faster-whisper 等）：填对应的 `http://localhost:xxxx/v1` 地址即可，本地地址免 Key。
 4. 点击「测试连接」确认成功后「保存设置」。
 
-API Key 只保存在本机 `chrome.storage.local`，请求由扩展后台直接发往你填写的服务地址；扩展没有自建服务器，也不会上传其他数据。免费引擎会把待翻译文本发往 MyMemory 公共接口。
+API Key 只保存在本机 `chrome.storage.local`，请求由扩展后台直接发往你填写的服务地址；扩展没有自建服务器，也不会上传其他数据。免费引擎会把待翻译文本发往 MyMemory / Google 公共翻译接口（一个不可用时自动尝试另一个）。
 
 ## 使用说明
 
@@ -165,27 +165,27 @@ local-stt/                本地语音识别伴随服务（SenseVoice-Small ONNX
   models/sense-voice/     模型文件（本工作区已下载）
 tests/                    Node 单元测试与基于系统 Edge 的浏览器端 E2E
 docs/screenshots/         E2E 过程中截取的界面截图
-release/                  打包好的扩展 zip（yimu-ai-translator-v1.0.0.zip）与完整分享包（...-full.zip）
+release/                  打包好的扩展 zip（yimu-ai-translator-v1.0.1.zip）与完整分享包（...-full.zip）
 ```
 
 ## 测试
 
 ```bash
-npm test            # 32 个单元测试：配置校验、AI 请求与解析、免费引擎分块、STT、错误映射、字幕提示决策表等
-npm run test:e2e    # 20 个浏览器端 E2E（Playwright-core 驱动系统 Edge，内置本地 mock 服务）
+npm test            # 34 个单元测试：配置校验、AI 请求与解析、免费引擎分块与多源回退、STT、错误映射、字幕提示决策表等
+npm run test:e2e    # 22 个浏览器端 E2E（Playwright-core 驱动系统 Edge，内置本地 mock 服务）
 ```
 
-E2E 覆盖：弹窗文本翻译/复制、划词气泡与卡片、整页翻译与还原、设置校验/预设/测试连接/保存、YouTube 网页字幕翻译与原生恢复、HTML5 视频字幕轨翻译与字幕锚定、双语/字号/主题、容器全屏与视频原生全屏、静音预览视频的专用提示、AI 听译覆盖层消息流、弹窗实时听译状态与 STT 未配置提示、本地模型就绪后免费引擎可直接开启听译并一键填表，以及通过合成音频流驱动真实 `offscreen.js` 完成「录音 → 转 16 kHz WAV → STT → 翻译 → 字幕回传」的完整管线。E2E 对本地模型探测做了桩（`noLocal` / `mockLocal`），因此无论本机是否运行 `local-stt`，结果都一致。
+E2E 覆盖：弹窗文本翻译/复制、划词气泡与卡片、整页翻译与还原、设置校验/预设/测试连接/保存、YouTube 网页字幕翻译与原生恢复、HTML5 视频字幕轨翻译与字幕锚定、双语/字号/主题、容器全屏与视频原生全屏、静音预览视频的专用提示、AI 听译覆盖层消息流（含翻译降级提示）、弹窗实时听译状态与翻译降级警示、STT 未配置提示、本地模型就绪后免费引擎可直接开启听译并一键填表，以及通过合成音频流驱动真实 `offscreen.js` 完成「录音 → 转 16 kHz WAV → STT → 翻译 → 字幕回传」的完整管线——包括翻译接口持续返回 429 时听译不中断、继续输出“原文 + 翻译暂不可用”降级字幕的场景。E2E 对本地模型探测做了桩（`noLocal` / `mockLocal`），因此无论本机是否运行 `local-stt`，结果都一致。
 
 字幕提示逻辑（`describeCaptionHint` / `unsupportedTwitchPageMessage`）是纯函数，单测覆盖 YouTube CC、Twitch 无自动字幕、静音/暂停预览、无字幕轨、等待 cue 五类分支；Twitch 域名分支因本环境无法访问 twitch.tv 仅做了纯函数单测，浏览器内用静音预览页（`tests/fixtures/preview-mock.html`）验证了页面提示与弹窗状态栏的联动。
 
-本地模型的真实链路另行实测（不依赖 mock）：`server.py` 用真实 16 kHz 语音 WAV 识别出中文/英文文本（单段 0.09–0.15 秒）；扩展的 `transcribeAudio()` 以真实 multipart 调通 `127.0.0.1:8765` 并拿到识别结果；浏览器内用语音音频流驱动真实 `offscreen.js` 完成「MediaRecorder 录音 → 解码转 WAV → 本地 SenseVoice → 免费翻译 MyMemory → 回传字幕」，得到两条中文字幕（如 “The tribal chieftain called for the boy.” → “部落酋长叫来了那个男孩。”）。
+本地模型的真实链路另行实测（不依赖 mock）：`server.py` 用真实 16 kHz 语音 WAV 识别出中文/英文文本（单段 0.09–0.15 秒）；扩展的 `transcribeAudio()` 以真实 multipart 调通 `127.0.0.1:8765` 并拿到识别结果；浏览器内用语音音频流驱动真实 `offscreen.js` 完成「MediaRecorder 录音 → 解码转 WAV → 本地 SenseVoice → 免费翻译 → 回传字幕」，得到两条中文字幕（如 “The tribal chieftain called for the boy.” → “部落酋长叫来了那个男孩。”）。另外实测了本机代理出口 MyMemory 每日额度已用尽（429）的场景：浏览器里的极速引擎自动回退到 Google 公共接口并返回译文；`offscreen.js` 的真实听译管线同样成功产出中文字幕且未中断。
 
 E2E 默认使用 `C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe`，在其他环境运行时请修改 `tests/e2e.mjs` 顶部的浏览器路径。
 
 ## 已知限制
 
-- 免费引擎（MyMemory）为公共服务，受每日额度与速率限制；批量长文会自动分块，命中限额时提示切换 AI 引擎。
+- 免费引擎依赖 MyMemory 与 Google 的公共翻译接口，受每日额度与速率限制；批量长文会自动分块，一个接口额度用尽或暂时不可用时会自动回退到另一个。两者都不可用时，文本/字幕会明确提示；**AI 听译不会因此中断**，而是先显示原文并在字幕上标注「翻译暂不可用」，页面与弹窗提示“翻译服务暂时不可用”，后续分段会自动重试翻译；只有语音识别连续失败，或翻译遇到配置类致命错误（如 API Key 无效、余额不足）时才会停止听译并提示原因。
 - AI 听译按约 3.6 秒分段，字幕存在固有延迟（通常 2–6 秒，取决于 STT 与翻译模型速度）；无法像人工字幕那样整句切分。静音或音量过低时会跳过分段。
 - AI 听译捕获的是标签页正在播放的音频，因此仅对能正常发声的 `http/https` 页面有效；`chrome://`、扩展商店、本地 `file://` 页面无法注入内容脚本。
 - 网页字幕翻译依赖站点字幕 DOM 结构（已适配 YouTube 与 Bilibili 播放器类名）；站点改版后可能需要更新选择器。HTML5 `<track>` 字幕轨支持较完整。Twitch 的 CC 由 Twitch 播放器自行绘制，未做站点适配，且本环境无法访问 Twitch 实站，因此 Twitch 直播/回放推荐使用「AI 听译」（站点无关，适用于标准 `<video>` 播放器）。

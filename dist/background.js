@@ -648,12 +648,130 @@ function joinFreeTranslations(translations, chunks, targetLang) {
   });
   return output;
 }
+async function translateGoogleChunk(settings, text, options = {}) {
+  const s = normalizeSettings(settings);
+  const source = s.sourceLang === "auto" ? "auto" : FREE_LANG_MAP[s.sourceLang] || s.sourceLang;
+  const target = FREE_LANG_MAP[s.targetLang] || s.targetLang;
+  const params = new URLSearchParams({ client: "gtx", sl: source, tl: target, dt: "t", q: text });
+  const url = `https://translate.googleapis.com/translate_a/single?${params.toString()}`;
+  let data;
+  try {
+    const response = await request(url, { method: "GET" }, { timeoutMs: 12e3, signal: options.signal, who: "\u514D\u8D39\u7FFB\u8BD1\u670D\u52A1" });
+    data = response.data;
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    if (error && (error.status === 429 || error.status === 403)) {
+      const friendly = freeErrorMessage(429, null);
+      throw new AiError(friendly.message, { status: error.status, code: friendly.code, fatal: false });
+    }
+    if (error && error.status === 400) {
+      throw new AiError("\u514D\u8D39\u5F15\u64CE\u6682\u4E0D\u652F\u6301\u8BE5\u8BED\u8A00\u7EC4\u5408\uFF0C\u8BF7\u5207\u6362\u8BED\u8A00\u6216\u6539\u7528 AI \u5F15\u64CE", {
+        status: 400,
+        code: "free_language",
+        fatal: false
+      });
+    }
+    throw error;
+  }
+  const segments = Array.isArray(data) && Array.isArray(data[0]) ? data[0] : null;
+  if (!segments) {
+    throw new AiError("\u514D\u8D39\u7FFB\u8BD1\u670D\u52A1\u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u5185\u5BB9\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF0C\u6216\u5728\u8BBE\u7F6E\u4E2D\u5207\u6362\u5230 AI \u5F15\u64CE", {
+      status: 502,
+      code: "free_error",
+      fatal: false
+    });
+  }
+  const translated = decodeEntities(
+    segments.map((part) => Array.isArray(part) && typeof part[0] === "string" ? part[0] : "").join("")
+  ).trim();
+  if (!translated) {
+    throw new AiError("\u514D\u8D39\u7FFB\u8BD1\u670D\u52A1\u8FD4\u56DE\u4E86\u7A7A\u7ED3\u679C\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF0C\u6216\u5728\u8BBE\u7F6E\u4E2D\u5207\u6362\u5230 AI \u5F15\u64CE", {
+      status: 502,
+      code: "free_error",
+      fatal: false
+    });
+  }
+  return translated;
+}
+var FREE_QUOTA_COOLDOWN_MS = 10 * 60 * 1e3;
+var FREE_ERROR_COOLDOWN_MS = 20 * 1e3;
+var FREE_GOOGLE_QUOTA_COOLDOWN_MS = 60 * 1e3;
+var FREE_PROVIDERS = [
+  {
+    id: "mymemory",
+    label: "MyMemory",
+    translate: translateMyMemoryChunk,
+    quotaCooldownMs: FREE_QUOTA_COOLDOWN_MS,
+    errorCooldownMs: FREE_ERROR_COOLDOWN_MS
+  },
+  {
+    id: "google",
+    label: "Google",
+    translate: translateGoogleChunk,
+    quotaCooldownMs: FREE_GOOGLE_QUOTA_COOLDOWN_MS,
+    errorCooldownMs: FREE_ERROR_COOLDOWN_MS
+  }
+];
+var freeProviderHealth = /* @__PURE__ */ new Map();
+var lastFreeFailure = null;
+function isFreeProviderReady(provider, now = Date.now()) {
+  const entry = freeProviderHealth.get(provider.id);
+  return !entry || entry.until <= now;
+}
+function markFreeProviderFailure(provider, error) {
+  const code = error && error.code;
+  if (code === "free_language") return;
+  const ms = code === "free_quota" ? provider.quotaCooldownMs : provider.errorCooldownMs;
+  if (!ms) return;
+  freeProviderHealth.set(provider.id, { until: Date.now() + ms, error });
+}
+function markFreeProviderSuccess(provider) {
+  freeProviderHealth.delete(provider.id);
+  lastFreeFailure = null;
+}
+function aggregateFreeError(errors, triedLabels) {
+  const last = errors[errors.length - 1];
+  const codes = errors.map((error) => error && error.code);
+  const details = Array.from(new Set(errors.map((error) => error && error.message || "\u672A\u77E5\u9519\u8BEF"))).join("\uFF1B");
+  const message = `\u514D\u8D39\u7FFB\u8BD1\u6682\u4E0D\u53EF\u7528\uFF08\u5DF2\u5C1D\u8BD5 ${triedLabels.join("\u3001")}\uFF09\uFF1A${details}`;
+  return new AiError(message, {
+    status: last && last.status || 0,
+    code: codes.includes("free_quota") ? "free_quota" : last && last.code || "free_error",
+    fatal: false
+  });
+}
+async function translateFreeChunk(settings, text, options = {}) {
+  const now = Date.now();
+  const ready2 = FREE_PROVIDERS.filter((provider) => isFreeProviderReady(provider, now));
+  if (!ready2.length) {
+    if (lastFreeFailure) throw lastFreeFailure;
+    const friendly = freeErrorMessage(429, null);
+    throw new AiError(friendly.message, { status: 429, code: friendly.code, fatal: false });
+  }
+  const errors = [];
+  const tried = [];
+  for (const provider of ready2) {
+    try {
+      const translated = await provider.translate(settings, text, options);
+      markFreeProviderSuccess(provider);
+      return translated;
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      markFreeProviderFailure(provider, error);
+      errors.push(error);
+      tried.push(provider.label);
+    }
+  }
+  const wrapped = aggregateFreeError(errors, tried);
+  lastFreeFailure = wrapped;
+  throw wrapped;
+}
 async function translateWithFree(settings, text, options = {}) {
   const chunks = chunkForFree(text);
   if (!chunks.length) return "";
   const translatedChunks = [];
   for (let i = 0; i < chunks.length; i += 1) {
-    const translated = await translateMyMemoryChunk(settings, chunks[i].text, options);
+    const translated = await translateFreeChunk(settings, chunks[i].text, options);
     translatedChunks.push(translated);
   }
   return joinFreeTranslations(translatedChunks, chunks, settings.targetLang);
@@ -958,7 +1076,7 @@ async function handleStartLive(message) {
     return { ok: false, error: error.message };
   }
   await notifyTab(tabId, { type: "LIVE_PREPARE" });
-  await saveLive({ tabId, active: true, phase: "starting", startedAt: Date.now(), count: 0, error: "" });
+  await saveLive({ tabId, active: true, phase: "starting", startedAt: Date.now(), count: 0, error: "", degraded: false });
   try {
     const streamId = await new Promise((resolve, reject) => {
       try {
@@ -1018,7 +1136,8 @@ async function handleOffscreenSubtitle(message) {
     ...live,
     phase: "listening",
     count: (live.count || 0) + 1,
-    error: ""
+    error: "",
+    degraded: Boolean(message.degraded)
   };
   await saveLive(next);
   await notifyTab(next.tabId, {

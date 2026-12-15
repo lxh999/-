@@ -1384,6 +1384,9 @@
       return named !== void 0 ? named : match;
     });
   }
+  var FREE_QUOTA_COOLDOWN_MS = 10 * 60 * 1e3;
+  var FREE_ERROR_COOLDOWN_MS = 20 * 1e3;
+  var FREE_GOOGLE_QUOTA_COOLDOWN_MS = 60 * 1e3;
 
   // src/content/captions.js
   var DOM_CAPTION_SOURCES = [
@@ -2182,6 +2185,7 @@
       this.liveError = "";
       this.liveSeq = 0;
       this.overlay.removeNotice("live-error");
+      this.overlay.removeNotice("live-degraded");
       this.overlay.setNotice("live", { text: "\u6B63\u5728\u5F00\u542F AI \u542C\u8BD1\u2026", tone: "info", ttl: 0 });
       this.suppressNativeForLive();
       this.updateDockAnchor();
@@ -2207,6 +2211,7 @@
         this.livePhase = "listening";
       }
       const seq = message.seq !== void 0 ? message.seq : this.liveSeq += 1;
+      const degraded = Boolean(message.degraded);
       this.liveCount += 1;
       this.liveError = "";
       this.overlay.removeNotice("live");
@@ -2216,12 +2221,21 @@
         {
           original: message.original || "",
           translation: message.translation || message.original || "",
-          degraded: Boolean(message.degraded),
+          degraded,
           loading: false
         },
         9e3
       );
       this.overlay.trimEntriesByPrefix("live-", 2);
+      if (degraded) {
+        this.overlay.setNotice("live-degraded", {
+          text: "\u7FFB\u8BD1\u670D\u52A1\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u5B57\u5E55\u6682\u65F6\u663E\u793A\u539F\u6587\uFF08\u4F1A\u81EA\u52A8\u91CD\u8BD5\uFF09",
+          tone: "warn",
+          ttl: 8e3
+        });
+      } else {
+        this.overlay.removeNotice("live-degraded");
+      }
     }
     handleLiveStopped(message = {}) {
       this.liveActive = false;
@@ -2229,6 +2243,7 @@
       this.liveError = message.error ? String(message.error) : "";
       this.restoreNativeAfterLive();
       this.overlay.removeNotice("live");
+      this.overlay.removeNotice("live-degraded");
       this.overlay.removeEntriesByPrefix("live-");
       this.liveCount = 0;
       if (this.liveError) {
@@ -2254,6 +2269,12 @@
       this.suppressNativeForLive();
       if (this.liveError) {
         this.overlay.setNotice("live", { text: this.liveError, tone: "warn", ttl: 0 });
+      } else if (live.degraded) {
+        this.overlay.setNotice("live-degraded", {
+          text: "\u7FFB\u8BD1\u670D\u52A1\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u5B57\u5E55\u6682\u65F6\u663E\u793A\u539F\u6587\uFF08\u4F1A\u81EA\u52A8\u91CD\u8BD5\uFF09",
+          tone: "warn",
+          ttl: 8e3
+        });
       } else if (this.liveCount === 0) {
         this.overlay.setNotice("live", {
           text: live.phase === "processing" ? "\u6B63\u5728\u8BC6\u522B\u8BED\u97F3\u2026" : "\u6B63\u5728\u8046\u542C\u89C6\u9891\u58F0\u97F3\u2026",

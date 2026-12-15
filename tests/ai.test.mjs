@@ -1,7 +1,8 @@
-import test from 'node:test';
+import test, { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AiError,
+  __internals,
   chunkForFree,
   cleanTranscript,
   decodeEntities,
@@ -13,6 +14,10 @@ import {
   translateTexts,
 } from '../src/shared/ai.js';
 import { normalizeSettings } from '../src/shared/config.js';
+
+beforeEach(() => {
+  __internals.resetFreeProviderHealth();
+});
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -242,6 +247,68 @@ test('free engine maps HTTP 429 to a readable error', async () => {
   const settings = normalizeSettings({ engine: 'free', targetLang: 'zh-CN', sourceLang: 'en' });
   await withFetch(async () => new Response('Too Many Requests', { status: 429 }), async () => {
     await assert.rejects(() => translateTexts(settings, ['Hello world']), /免费翻译额度已用完或请求过于频繁/);
+  });
+});
+
+test('free engine falls back to Google when MyMemory quota is exhausted and skips it during cooldown', async () => {
+  const settings = normalizeSettings({ engine: 'free', targetLang: 'zh-CN', sourceLang: 'en' });
+  const calls = [];
+  await withFetch(async (url) => {
+    const parsed = new URL(url);
+    calls.push(parsed);
+    if (parsed.hostname === 'api.mymemory.translated.net') {
+      return jsonResponse({
+        responseData: { translatedText: 'MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY.' },
+        responseStatus: 429,
+      });
+    }
+    assert.equal(parsed.hostname, 'translate.googleapis.com');
+    assert.equal(parsed.pathname, '/translate_a/single');
+    assert.equal(parsed.searchParams.get('client'), 'gtx');
+    assert.equal(parsed.searchParams.get('sl'), 'en');
+    assert.equal(parsed.searchParams.get('tl'), 'zh-CN');
+    assert.equal(parsed.searchParams.get('dt'), 't');
+    assert.equal(parsed.searchParams.get('q'), 'Hello world');
+    return jsonResponse([[['你好，世界。', 'Hello world', null, null, 3], ['第二句。', 'Second sentence']], null, 'en']);
+  }, async () => {
+    const first = await translateTexts(settings, ['Hello world'], { domain: 'live' });
+    assert.deepEqual(first, ['你好，世界。第二句。']);
+    const second = await translateTexts(settings, ['Hello world'], { domain: 'live' });
+    assert.deepEqual(second, ['你好，世界。第二句。']);
+  });
+  assert.equal(calls.length, 3, 'after MyMemory fails once, the next request should go straight to Google');
+  assert.deepEqual(
+    calls.map((item) => item.hostname),
+    ['api.mymemory.translated.net', 'translate.googleapis.com', 'translate.googleapis.com'],
+  );
+});
+
+test('free engine reports a combined error when every free provider fails and then fails fast during cooldown', async () => {
+  const settings = normalizeSettings({ engine: 'free', targetLang: 'zh-CN', sourceLang: 'en' });
+  let calls = 0;
+  await withFetch(async (url) => {
+    calls += 1;
+    if (new URL(url).hostname.includes('mymemory')) {
+      return new Response('Too Many Requests', { status: 429 });
+    }
+    return new Response('Service Unavailable', { status: 503 });
+  }, async () => {
+    await assert.rejects(
+      () => translateTexts(settings, ['Hello world']),
+      (error) => {
+        assert.equal(error.code, 'free_quota');
+        assert.equal(error.fatal, false);
+        assert.match(error.message, /免费翻译暂不可用/);
+        assert.match(error.message, /MyMemory/);
+        assert.match(error.message, /Google/);
+        assert.match(error.message, /免费翻译额度已用完或请求过于频繁/);
+        return true;
+      },
+    );
+    assert.equal(calls, 2, 'first attempt should try both MyMemory and Google');
+    const before = calls;
+    await assert.rejects(() => translateTexts(settings, ['Hello again']), /免费翻译暂不可用/);
+    assert.equal(calls, before, 'while both providers are cooling down no network request should be made');
   });
 });
 

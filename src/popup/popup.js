@@ -22,7 +22,7 @@ function idleNative() {
   return { active: false, videos: 0, detected: false, segments: 0, startedAt: 0, hint: '', hintCode: '' };
 }
 function idleLive() {
-  return { active: false, tabId: null, phase: '', count: 0, error: '', startedAt: 0 };
+  return { active: false, tabId: null, phase: '', count: 0, error: '', degraded: false, startedAt: 0 };
 }
 function idleContentLive() {
   return { active: false, count: 0, phase: '', error: '' };
@@ -267,7 +267,9 @@ async function refreshVideoState() {
 async function refreshLiveState() {
   const res = await sendBg({ type: 'GET_LIVE_STATE' });
   if (res && res.ok) {
-    state.live = res.live && res.live.active ? { ...idleLive(), ...res.live } : idleLive();
+    state.live = res.live && res.live.active
+      ? { ...idleLive(), ...res.live, degraded: Boolean(res.live.degraded) }
+      : idleLive();
     if (isLiveThisTab() && state.videoMode !== 'live') {
       state.videoMode = 'live';
       saveVideoMode('live');
@@ -352,7 +354,7 @@ function renderEngineIndicators() {
   $('enginePillText').textContent = ai ? 'AI 引擎' : '极速引擎';
   pill.title = ai
     ? `当前：AI 大模型${state.settings.chatModel ? `（${state.settings.chatModel}）` : ''} · 点击更换`
-    : '当前：极速翻译（免费，用于文本与字幕翻译；AI 听译需另配语音识别）· 点击更换';
+    : '当前：极速翻译（免费，自动回退 MyMemory / Google 公共接口；AI 听译需另配语音识别）· 点击更换';
 }
 
 function fillLanguageSelects() {
@@ -924,12 +926,16 @@ function renderVideoChrome() {
       const count = Number(state.live.count) || 0;
       const phase = state.live.phase || '';
       const error = state.live.error || '';
+      const degraded = Boolean(state.live.degraded);
       if (count > 0) title.textContent = `实时听译中 · 已生成 ${count} 条`;
       else if (phase === 'processing') title.textContent = '正在识别这一段语音…';
       else if (phase === 'starting') title.textContent = '正在开启 AI 听译…';
       else title.textContent = '正在聆听标签页声音…';
       if (error) {
         desc.textContent = error;
+        bar.classList.add('is-warn');
+      } else if (degraded && count > 0) {
+        desc.textContent = '翻译服务暂时不可用，正在显示原文（恢复后自动继续翻译）';
         bar.classList.add('is-warn');
       } else if (count > 0) {
         desc.textContent = phase === 'processing'

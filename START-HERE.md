@@ -19,7 +19,7 @@
 3. 打开「开发者模式」开关（Chrome 在右上角，Edge 在左侧栏）。
 4. 点击「**加载已解压的扩展程序**」，选择下面任意一个目录（必须是含 `manifest.json` 的那一层）：
    - 推荐：压缩包里的 `dist/` 文件夹；
-   - 或把 `release/yimu-ai-translator-v1.0.0.zip` 解压出来的文件夹。
+   - 或把 `release/yimu-ai-translator-v1.0.1.zip` 解压出来的文件夹。
 5. 建议把「译幕」固定到工具栏：点浏览器右上角的拼图图标 → 找到「译幕」→ 点图钉。
 6. 打开任意网页，点工具栏的「译幕」图标（或按 `Alt + Shift + Y`，macOS 为 `Command + Shift + Y`）即可使用。
 
@@ -56,9 +56,10 @@
 **使用小贴士**
 
 - 第一句字幕通常要等几秒：声音按约 3.6 秒一段送去识别和翻译，字幕延迟约 2–6 秒。
+- 免费翻译接口额度用尽或暂时不可用时，AI 听译不会中断：字幕会先显示原文并标注「翻译暂不可用」，页面与弹窗会给出提示，恢复后自动继续翻译。
 - 视频本身有字幕（YouTube CC、B 站字幕等）时，优先用「**字幕翻译**」，不需要启动本地服务，字幕更新更快。
 - 如果 `local-stt` 一直显示未检测到：确认 `start.bat` 窗口还开着，并在浏览器打开 <http://127.0.0.1:8765/health> 能否看到一段 JSON；端口被占用时可改端口启动（`server.py --port 9000`），但扩展自动探测固定为 8765，换端口后需要在扩展「设置 → 语音识别」里手动填写地址。
-- 本地服务默认只监听 `127.0.0.1`，音频不会离开本机；免费翻译引擎会把待翻译的文字发往 MyMemory 公共接口，如果介意可在扩展「设置」里改用自己配置的 AI 引擎。
+- 本地服务默认只监听 `127.0.0.1`，音频不会离开本机；免费翻译引擎会把待翻译的文字发往 MyMemory / Google 公共翻译接口（一个不可用时自动尝试另一个），如果介意可在扩展「设置」里改用自己配置的 AI 引擎。
 - 本地服务脚本（`setup.bat` / `start.bat`）面向 Windows；macOS / Linux 用户可以手动安装依赖后运行服务：`python3 -m venv local-stt/.venv && local-stt/.venv/bin/pip install -r local-stt/requirements.txt`，再 `local-stt/.venv/bin/python local-stt/server.py`（模型与 `wheels/` 仅适配 Windows，其他平台需联网安装依赖）。
 
 ---
@@ -69,10 +70,10 @@
 | --- | --- |
 | `START-HERE.md` | 本说明（第一次使用先看这里） |
 | `dist/` | 构建好的浏览器扩展，可直接「加载已解压的扩展程序」 |
-| `release/yimu-ai-translator-v1.0.0.zip` | 仅扩展本体的安装包，可以单独发给只需要插件的人 |
+| `release/yimu-ai-translator-v1.0.1.zip` | 仅扩展本体的安装包，可以单独发给只需要插件的人 |
 | `local-stt/` | 本地语音识别服务：`setup.bat`、`start.bat`、`server.py`、模型（`models/sense-voice/`）与离线 Python 安装包（`wheels/`） |
 | `src/`、`scripts/` | 扩展源码、构建与打包脚本（`scripts/package-share.mjs` 可重新生成本分享包） |
-| `tests/` | 单元测试与浏览器端 E2E（32 个单测、20 个 E2E） |
+| `tests/` | 单元测试与浏览器端 E2E（34 个单测、22 个 E2E） |
 | `docs/screenshots/` | 界面截图 |
 | `README.md` | 完整项目文档：功能、配置 AI 引擎、权限、已知限制与排障 |
 
@@ -91,10 +92,10 @@
 ```bash
 npm install
 npm run build          # 生成 dist/
-npm run package        # 生成扩展 zip：release/yimu-ai-translator-v1.0.0.zip
-npm run package:share  # 重新构建并生成完整分享包：release/yimu-ai-translator-v1.0.0-full.zip
-npm test               # 32 个单元测试
-npm run test:e2e       # 20 个浏览器端 E2E（无头 Edge + 本地 mock 服务）
+npm run package        # 生成扩展 zip：release/yimu-ai-translator-v1.0.1.zip
+npm run package:share  # 重新构建并生成完整分享包：release/yimu-ai-translator-v1.0.1-full.zip
+npm test               # 34 个单元测试
+npm run test:e2e       # 22 个浏览器端 E2E（无头 Edge + 本地 mock 服务）
 ```
 
 更详细的说明（功能、AI 引擎配置、快捷键、权限、已知限制）请阅读根目录的 [`README.md`](README.md) 与 [`local-stt/README.md`](local-stt/README.md)。

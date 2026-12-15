@@ -316,7 +316,7 @@ async function handleStartLive(message) {
   }
 
   await notifyTab(tabId, { type: 'LIVE_PREPARE' });
-  await saveLive({ tabId, active: true, phase: 'starting', startedAt: Date.now(), count: 0, error: '' });
+  await saveLive({ tabId, active: true, phase: 'starting', startedAt: Date.now(), count: 0, error: '', degraded: false });
 
   try {
     // The stream ID is minted in the service worker (the documented tabCapture + offscreen flow)
@@ -386,6 +386,7 @@ async function handleOffscreenSubtitle(message) {
     phase: 'listening',
     count: (live.count || 0) + 1,
     error: '',
+    degraded: Boolean(message.degraded),
   };
   await saveLive(next);
   await notifyTab(next.tabId, {
