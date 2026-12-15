@@ -1,0 +1,26 @@
+{
+  "name": "yimu-ai-translator",
+  "version": "1.0.0",
+  "description": "译幕 YIMU — Chrome AI 实时翻译与视频字幕扩展",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "package": "node scripts/build.mjs --zip",
+    "package:share": "node scripts/package-share.mjs",
+    "icons": "node scripts/make-icons.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "node tests/e2e.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@fontsource-variable/fraunces": "^5.3.2",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "playwright-core": "^1.66.0",
+    "sharp": "^0.35.6"
+  },
+  "private": true,
+  "type": "module"
+}

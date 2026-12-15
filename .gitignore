@@ -1,0 +1,18 @@
+# 依赖与虚拟环境（在本机重新安装/生成）
+node_modules/
+local-stt/.venv/
+__pycache__/
+*.pyc
+
+# 测试临时目录与本机工作记录
+tests/tmp/
+.workbuddy/
+
+# 打包产物与体积较大的二进制（模型、离线 wheel、完整分享包放在 GitHub Releases）
+release/*-full.zip
+release/yimu-ai-translator-v1.0.0/
+release/*.zip
+local-stt/models/sense-voice/model.int8.onnx
+local-stt/models/sense-voice/*.part
+local-stt/wheels/
+*.part

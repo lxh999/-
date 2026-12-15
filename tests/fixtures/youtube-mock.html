@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mock Player (DOM captions)</title>
+    <style>
+      body { margin: 0; background: #111; color: #fff; font-family: Arial, sans-serif; }
+      .stage { position: relative; width: 100vw; height: 100vh; overflow: hidden; background: linear-gradient(135deg, #1a2230, #4a1e1e 55%, #123b34); }
+      video { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.01; pointer-events: none; background: #000; }
+      .fake-controls { position: absolute; left: 24px; top: 24px; display: flex; gap: 10px; z-index: 5; }
+      .fake-controls button { height: 34px; padding: 0 14px; border-radius: 8px; border: 0; font-weight: 700; cursor: pointer; }
+      .ytp-subtitles-button[aria-pressed="false"] { background: #333; color: #fff; }
+      .ytp-subtitles-button[aria-pressed="true"] { background: #ff5b2e; color: #181511; }
+      h1 { position: absolute; left: 24px; top: 96px; margin: 0; font-size: 40px; }
+      .ytp-caption-window-container { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); width: 820px; max-width: calc(100vw - 40px); text-align: center; z-index: 3; }
+      .ytp-caption-segment { display: inline-block; margin: 0 4px; padding: 6px 12px; border-radius: 6px; background: rgba(8, 8, 8, 0.82); color: #fff; font-size: 26px; font-weight: 700; }
+      .ytp-caption-window-container[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <video id="fake-video" muted loop playsinline></video>
+      <div class="fake-controls">
+        <button type="button" class="ytp-subtitles-button" aria-pressed="false">CC</button>
+        <button type="button" id="next-line">下一句</button>
+      </div>
+      <h1>Mock YouTube player</h1>
+      <div class="ytp-caption-window-container" id="caption-window" hidden>
+        <span class="ytp-caption-segment" id="seg-1"></span>
+      </div>
+    </div>
+    <script>
+      const button = document.querySelector('.ytp-subtitles-button');
+      const win = document.getElementById('caption-window');
+      const seg = document.getElementById('seg-1');
+      const lines = [
+        'Hello world',
+        'Every frame, understood.',
+        'The quick brown fox jumps over the lazy dog.',
+        'Live subtitles are working.',
+      ];
+      let index = 0;
+      let enabled = false;
+      function render() {
+        win.hidden = !enabled;
+        if (enabled) seg.textContent = lines[index % lines.length];
+      }
+      button.addEventListener('click', () => {
+        enabled = !enabled;
+        button.setAttribute('aria-pressed', String(enabled));
+        render();
+      });
+      document.getElementById('next-line').addEventListener('click', () => {
+        enabled = true;
+        button.setAttribute('aria-pressed', 'true');
+        index += 1;
+        render();
+      });
+    </script>
+  </body>
+</html>

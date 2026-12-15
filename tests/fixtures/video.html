@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>YIMU Demo Theater · 实时字幕演示</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; min-height: 100vh; color: #f7f1e6;
+        background: radial-gradient(70% 50% at 85% 0%, rgba(255, 91, 46, 0.22), transparent 60%), radial-gradient(60% 50% at 5% 100%, rgba(36, 92, 82, 0.3), transparent 60%), #0f0e0d;
+        font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+      }
+      .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 28px 60px; }
+      header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; }
+      .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: 0.08em; font-size: 14px; }
+      .brand i { width: 28px; height: 28px; border-radius: 8px; background: #ff5b2e; display: grid; place-items: center; color: #181511; font-style: normal; font-size: 12px; }
+      header span { color: rgba(247, 241, 230, 0.55); font-size: 12px; }
+      .player-shell { position: relative; overflow: hidden; border-radius: 22px; background: #000; border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55); aspect-ratio: 16 / 9; }
+      video { display: block; width: 100%; height: 100%; background: #000; }
+      .meta { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 18px; margin-top: 24px; }
+      .meta h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -0.02em; }
+      .meta p { margin: 0; max-width: 620px; color: rgba(247, 241, 230, 0.58); font-size: 14px; line-height: 1.65; }
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+      .actions button { height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.06); color: #f7f1e6; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+      .actions button:hover { background: #ff5b2e; color: #181511; border-color: #ff5b2e; }
+      .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 26px; }
+      .step { padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.035); font-size: 13px; color: rgba(247, 241, 230, 0.72); line-height: 1.6; }
+      .step b { display: block; margin-bottom: 3px; color: #f7f1e6; font-size: 13px; }
+      @media (max-width: 760px) { .steps { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="brand"><i>译</i><span>YIMU DEMO THEATER</span></div>
+        <span>本地演示视频 · WebVTT 字幕轨 · 带测试音频</span>
+      </header>
+
+      <div class="player-shell" id="player-shell">
+        <video id="demo-video" controls playsinline preload="auto">
+          <source src="/demo.mp4" type="video/mp4" />
+          <track kind="subtitles" src="/subs.vtt" srclang="en" label="English" default />
+        </video>
+      </div>
+
+      <div class="meta">
+        <div>
+          <h1>Every Frame, Understood.</h1>
+          <p>用来验证译幕的实时字幕：点击工具栏的译幕图标，在「视频」页签选择「字幕翻译」或「AI 听译」。字幕会覆盖显示在画面下方，进入全屏也会跟随。</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="toggle-play">播放 / 暂停</button>
+          <button type="button" id="fs-shell">容器全屏</button>
+          <button type="button" id="fs-video">视频全屏</button>
+        </div>
+      </div>
+
+      <div class="steps">
+        <div class="step"><b>01 · 字幕翻译</b>读取视频自带的 CC 字幕轨，自动隐藏原字幕并覆盖为译文。</div>
+        <div class="step"><b>02 · AI 听译</b>没有字幕轨也能译：捕获标签页声音，分段识别 + 翻译后生成字幕。</div>
+        <div class="step"><b>03 · 个性样式</b>双语、字号、影院 / 描边 / 纸感三种风格，可在弹窗里即时切换。</div>
+      </div>
+    </div>
+
+    <script>
+      const video = document.getElementById('demo-video');
+      const shell = document.getElementById('player-shell');
+      document.getElementById('toggle-play').addEventListener('click', () => {
+        if (video.paused) video.play().catch(() => undefined);
+        else video.pause();
+      });
+      document.getElementById('fs-shell').addEventListener('click', () => {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else shell.requestFullscreen().catch(() => undefined);
+      });
+      document.getElementById('fs-video').addEventListener('click', () => {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else video.requestFullscreen().catch(() => undefined);
+      });
+    </script>
+  </body>
+</html>

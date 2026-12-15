@@ -1,2 +1,194 @@
-# -
-译幕 YIMU · 分享包使用说明 这个压缩包里是一套可以直接使用的 Chrome / Edge 浏览器扩展「译幕 YIMU」： - 文本翻译：划词翻译、整页翻译、弹窗文本快译； - 视频字幕翻译：把视频自带的字幕（HTML5 字幕轨、YouTube / Bilibili 字幕）实时翻译后叠加在画面底部； - AI 听译：没有字幕的视频（如 Twitch 直播、生肉视频）也能用——捕获当前标签页声音，在本机识别成文字，再翻译成中文字幕；随包附带免费的本地语音识别模型，不需要任何 API Key。
+# 译幕 YIMU · AI 实时翻译（Chrome / Edge 扩展）
+
+一个针对 Chromium 浏览器（Manifest V3）的 AI 实时翻译扩展：既能划词/整页翻译网页文本，也能在播放视频时于画面下方直接生成实时翻译字幕。AI 听译支持两种语音识别来源：云端 OpenAI 兼容接口，或随项目提供的**本地 SenseVoice 模型**（`local-stt/`，零 Key、离线转写，CPU 即可实时）。
+
+| 文本翻译 | 划词卡片 | 视频字幕（原生字幕轨翻译） | AI 听译（本地模型，无字幕视频） |
+| --- | --- | --- | --- |
+| ![popup](docs/screenshots/popup-text-result.png) | ![selection](docs/screenshots/selection-card.png) | ![captions](docs/screenshots/video-captions.png) | ![live](docs/screenshots/video-live-subtitles.png) |
+
+## 直接下载
+
+- **完整分享包（推荐）**：[`yimu-ai-translator-v1.0.0-full.zip`](https://github.com/lxh999/-/releases/download/v1.0.0/yimu-ai-translator-v1.0.0-full.zip)（约 209 MB）——含可直接加载的扩展、本地语音识别模型与离线安装包、源码、测试和文档。首次使用请按 [`START-HERE.md`](START-HERE.md) 操作。
+- **仅扩展本体**：[`yimu-ai-translator-v1.0.0.zip`](https://github.com/lxh999/-/releases/download/v1.0.0/yimu-ai-translator-v1.0.0.zip)（约 200 KB）。
+- 全部版本与更新记录见 [Releases](https://github.com/lxh999/-/releases)。
+
+> 本仓库保存源码与文档（不含 228 MB 模型、离线 wheel 与打包产物）；模型、离线依赖包和完整分享包都在上面的 Release 附件里。从仓库克隆源码后如需本地听译，请按 `local-stt/README.md` 运行 `setup.bat`（或下载完整分享包），再执行 `npm install` 恢复依赖。
+
+## 功能一览
+
+**文本（第一个页签）**
+- 文本快译：最多 3000 字，源语言自动检测（或手动指定 14 种语言），`Ctrl/⌘ + Enter` 触发；结果可一键复制、朗读。
+- 划词翻译：在网页中选中至少 2 个字符的文本，弹出气泡；点击后在选区旁展开翻译卡片（含原文、译文、复制、朗读），`Esc` 关闭。可在弹窗中开关；右键菜单也有「用译幕翻译所选文本」。
+- 整页翻译：逐段替换页面正文（保留行内链接、代码块、输入框 placeholder、动态加载的新段落），显示进度，可随时「还原原页面」且不破坏页面原有交互。
+
+**视频（第二个页签）**
+- **字幕翻译**：读取视频自带的字幕轨（HTML5 `<track>`）或网页字幕节点（YouTube 播放器字幕、Bilibili 播放器字幕），把每一句实时翻译后叠加显示在视频底部。只对“已有字幕的视频”有效；像 Twitch 直播这类默认没有自动字幕的站点，或日程页/资料页里只有静音预览片段的页面，请改用「AI 听译」（Twitch 日程页会直接提示并引导，静音预览页等待几秒后会给出具体原因）。
+- **AI 听译**：当视频没有字幕时，捕获当前标签页声音，按约 3.6 秒一段送入语音识别（STT），再翻译并滚动显示双语字幕（保留最近两条）。通过音量阈值跳过静音段；识别或翻译临时失败时自动降级显示原文/上一句。语音识别可用云端 API，也可用项目自带的本地 SenseVoice 模型（见下文「本地语音识别」）。
+- 字幕外观：双语/仅译文切换、三档字号（小/中/大）、三种主题（影院毛玻璃 / 经典描边 / 纸感卡片），立即生效并持久化。
+- 字幕锚定：自动贴在当前正在播放的视频矩形底边；容器全屏时跟随全屏容器，原生 `<video>` 全屏时进入浏览器顶层层（Popover API），退出全屏自动还原。
+- 两种模式互斥；AI 听译运行时会隐藏原生字幕轨/网页字幕避免重叠，停止后自动恢复。
+
+**设置（第三个页签）**
+- 免费引擎：开箱即用（MyMemory 公共接口），无需 Key，适用于文本、划词、整页与视频自带字幕的翻译，有每日额度。**它不包含语音识别**：视频自带字幕时用「字幕翻译」即可，无需任何配置；无字幕视频用「AI 听译」时需要语音识别——可以配置下方 STT 服务，也可以直接启动项目自带的本地模型（`local-stt/start.bat`，扩展会自动发现，无需填写任何配置）。
+- AI 引擎：任意 OpenAI 兼容接口，内置 OpenAI / DeepSeek / Groq 预设，也可自定义 Base URL 与模型。
+  - 翻译走 `/chat/completions`（批量 JSON 输出，解析失败自动二分重试或回退逐句直译）。
+  - 听译走 `/audio/transcriptions`（multipart 上传音频分段，`whisper-1` 等模型）。
+  - STT 可独立配置地址/Key/模型（例如翻译用 DeepSeek、听译用 Groq 或本地服务）；留空则回退使用 AI 引擎配置。
+  - 本机地址（`localhost` / `127.0.0.1` / `::1`）允许不填 API Key；扩展会自动探测本机 `127.0.0.1:8765` 上的本地 SenseVoice 服务，检测到后即使不填 STT 也能直接开启 AI 听译。
+- 「测试连接」可验证配置并返回一句示例译文。
+
+## 本地语音识别（AI 听译零 Key · 离线）
+
+项目自带 `local-stt/`：用 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 在本地运行阿里 [SenseVoice-Small](https://github.com/QwenAudio/SenseVoice) 的 int8 ONNX 模型（234M 参数，约 228 MB），并包装成 OpenAI 兼容的 `/v1/audio/transcriptions` 接口。中文（含粤语）、英、日、韩自动识别；**音频不出本机**；翻译仍由扩展当前引擎完成（免费 MyMemory 或 AI 大模型）。
+
+| 项目 | 说明 |
+| --- | --- |
+| 模型 | SenseVoice-Small int8（`local-stt/models/sense-voice/model.int8.onnx`，本工作区已下载好） |
+| 依赖 | `sherpa-onnx` + `numpy`（本工作区已安装在 `local-stt/.venv`；分享包接收者由 `setup.bat` 自动创建，包内附带 Windows x64 Python 3.12/3.13 离线 wheel）；需要 Python 3.9+ 仅用于运行服务 |
+| 实测速度 | 4 线程 CPU：5.6 秒音频识别 0.09–0.13 秒（约 50× 实时），7.15 秒英文音频 0.11–0.15 秒，常驻内存约 600 MB，无需 GPU |
+| 许可证 | SenseVoice MIT；sherpa-onnx Apache-2.0 |
+
+**使用步骤**
+
+1. 双击 `local-stt/start.bat`（或 `local-stt\.venv\Scripts\python local-stt\server.py`），看到「译幕 · 本地语音识别服务已启动」，保持窗口开启。
+2. 扩展弹窗右上角保持「极速引擎」即可，无需在设置里填任何 Key。
+3. 打开视频页 → 选择「AI 听译」：模式卡片会显示「本地模型已就绪」，主按钮可直接点击；设置页「语音识别」处会显示「已检测到本地语音识别（SenseVoiceSmall-int8）」，点击「填入本地模型」可把地址/模型写入表单（保存后同样生效）。
+4. 新电脑部署：运行 `local-stt\setup.bat`。它会创建 `.venv` 并安装依赖（分享包内 `wheels\` 附带 Windows x64、Python 3.12/3.13 的离线安装包，优先离线安装；其他版本自动从清华镜像 / PyPI 在线安装），并检查模型（分享包已带模型，不会重复下载；缺少模型时才从 `hf-mirror.com` 下载约 228 MB）。
+
+**其他可选模型（同样可用，接口不变）**
+
+- 追求更高中文精度：Qwen3-ASR-0.6B（Apache-2.0，支持 30 语种与 22 种中文方言）、Fun-ASR-Nano（800M）或 Fun-ASR-MLT-Nano；部署为 OpenAI 兼容 STT 服务后在扩展设置填写地址即可。
+- Whisper 系：whisper.cpp / faster-whisper 的 OpenAI 兼容服务（如 Speaches、whisper-server），适合已有现成部署的场景；同体积下中文准确率一般低于 SenseVoice。
+- 更多细节、API 与排障见 [`local-stt/README.md`](local-stt/README.md)。
+
+| 视频页（检测到本地模型，按钮可用） | 设置页（本地模型已就绪 · 一键填表） |
+| --- | --- |
+| ![local video](docs/screenshots/popup-video-local.png) | ![local settings](docs/screenshots/popup-settings-local.png) |
+
+## 安装
+
+**方式 A：直接加载已打包产物（推荐）**
+
+1. 解压 `release/yimu-ai-translator-v1.0.0.zip` 到任意固定目录（或直接使用仓库里的 `dist/` 目录）。
+2. 打开 `chrome://extensions/`（Edge 为 `edge://extensions/`），打开右上角「开发者模式」。
+3. 点击「加载已解压的扩展程序」，选择解压后的目录（含 `manifest.json` 的那一层）。
+4. 建议在扩展菜单里把「译幕」固定到工具栏，并刷新已经打开的网页使内容脚本生效。
+
+> 需要 Chrome / Edge 116 及以上版本（使用了 Offscreen Document 与 Popover API）。
+>
+> 可选：如需离线/免 Key 的 AI 听译，使用项目自带的 `local-stt/`（见上文「本地语音识别」）；本工作区已安装好依赖与模型，`release/yimu-ai-translator-v1.0.0.zip` 只包含扩展本体。
+
+**方式 B：从源码构建**
+
+```bash
+npm install
+npm run icons     # 重新生成图标（可选）
+npm run build     # 输出 dist/
+npm run package   # 构建并生成 release/yimu-ai-translator-v1.0.0.zip
+```
+
+**方式 C：分享给他人（完整项目包）**
+
+```bash
+npm run package:share   # 先重新构建扩展与安装 zip，再打包完整分享包
+```
+
+生成 `release/yimu-ai-translator-v1.0.0-full.zip`（约 210 MB）：一个压缩文件里同时包含可直接加载的 `dist/`、仅扩展的安装包 `release/yimu-ai-translator-v1.0.0.zip`、`local-stt/`（服务脚本、228 MB SenseVoice 模型以及 Windows x64 Python 3.12/3.13 的离线 wheel）、源码、测试、界面截图、本 README 和面向使用者的 [`START-HERE.md`](START-HERE.md) 快速上手说明。为了方便在不同电脑上使用，包内不包含 `node_modules/`（`npm install` 恢复）、`local-stt/.venv/`（对方运行 `local-stt\setup.bat` 自动生成）和 `.workbuddy/`。收到压缩包的人按 `START-HERE.md` 操作即可：加载 `dist/` 安装扩展；需要 AI 听译时，先双击 `local-stt\setup.bat`（包内已带模型与离线 wheel，Python 3.12/3.13 无需联网），再双击 `start.bat`。
+
+## 配置 AI（可选）
+
+1. 点工具栏的「译幕」图标（或按 `Alt + Shift + Y` / macOS `Command + Shift + Y`）打开弹窗。
+2. 进入「设置」页签，选择「免费引擎」或「AI 引擎」。
+3. AI 引擎示例：
+   - OpenAI：Base URL `https://api.openai.com/v1`，模型 `gpt-4o-mini`，听译模型 `whisper-1`。
+   - DeepSeek：Base URL `https://api.deepseek.com/v1`，模型 `deepseek-chat`；DeepSeek 不提供语音识别，弹窗会提示补充听译（STT）配置。
+   - Groq：Base URL `https://api.groq.com/openai/v1`，翻译模型 `llama-3.3-70b-versatile`，听译模型 `whisper-large-v3-turbo`。
+   - 本地服务（Ollama / LM Studio / faster-whisper 等）：填对应的 `http://localhost:xxxx/v1` 地址即可，本地地址免 Key。
+4. 点击「测试连接」确认成功后「保存设置」。
+
+API Key 只保存在本机 `chrome.storage.local`，请求由扩展后台直接发往你填写的服务地址；扩展没有自建服务器，也不会上传其他数据。免费引擎会把待翻译文本发往 MyMemory 公共接口。
+
+## 使用说明
+
+### 文本翻译
+- 弹窗「文本」页签输入内容 → 选择源语言/目标语言 → 点击「翻译」（或 `Ctrl/⌘ + Enter`）。
+- 网页中划词：选中文本出现小气泡 → 点击气泡展开译文卡片。可在「工具」区关闭划词开关。
+- 整页翻译：点击「整页翻译」卡片，进度条与已译段数实时更新；再次点击（或「还原原页面」）恢复原文。
+
+### 视频字幕翻译（视频本身有字幕）
+1. 打开视频页面并开始播放（YouTube 请确保播放器开启了 CC 字幕；扩展也会尝试自动点开）。
+2. 点击工具栏图标 → 「视频」页签 → 选择「字幕翻译」→ 点击底部主按钮。
+3. 视频底部出现翻译字幕；可随时切换双语/字号/主题，再点一次主按钮停止并清理覆盖层。
+4. 若页面检测不到视频或字幕，弹窗与页面会给出提示（例如视频未播放、没有可用的字幕轨）。
+5. **Twitch 等直播站点**：Twitch 默认不提供自动字幕（只有主播自己发送 CC 时播放器才有 CC 按钮），`twitch.tv/<频道>/schedule` 这类日程页没有正在播放的直播。观看 Twitch 直播/回放请打开实际的播放页（如 `https://www.twitch.tv/<频道>` 或 VOD 页面），并使用「AI 听译」。误在日程/列表页点「字幕翻译」时扩展会立即提示原因；在只有静音预览视频的页面，约 5 秒后会说明“检测到的是静音/暂停的预览视频”并引导改用 AI 听译。
+
+### AI 听译（视频没有字幕，或字幕不可用）
+0. 选一种语音识别来源（二选一即可）：
+   - **本地模型（推荐，零 Key）**：双击 `local-stt/start.bat` 启动 SenseVoice 服务，扩展会自动检测到，无需在设置里填任何内容。
+   - **云端 STT**：在「设置 → 语音识别 · 用于 AI 听译」填写 OpenAI 兼容的 `/audio/transcriptions` 地址、Key 与模型（如 Groq 的 `whisper-large-v3-turbo` 或 OpenAI 的 `whisper-1`）。
+1. 停留在正在播放声音的视频页，打开弹窗 →「视频」→「AI 听译」→ 点击主按钮（本地模型就绪时模式卡片会显示「本地模型已就绪」）。
+2. 浏览器顶部会出现“共享此标签页的音频”提示条，这是正常的标签页音频捕获；请不要静音或切走标签页。
+3. 每段语音约 3.6 秒识别 + 翻译后显示字幕，首句通常需要数秒延迟；底部状态栏会显示“实时听译中 · 已生成 N 条”。再次点击按钮停止。
+4. 若连续几次识别失败或遇到致命错误（如 Key 无效、额度用尽），听译会自动停止并在页面/弹窗提示原因。听译期间音频会先在浏览器内转成 16 kHz 单声道 WAV 再上传，本地模型与各家云端 STT 都直接支持。
+
+> 说明：Chrome 要求扩展在用户手势下才能捕获标签页音频。如果提示标签页无法捕获或权限不足，请点击工具栏的扩展图标（或按 `Alt+Shift+Y`）重新打开弹窗后再试；`chrome://`、扩展商店、本地文件等页面不支持捕获。
+
+## 权限说明
+
+| 权限 | 用途 |
+| --- | --- |
+| `storage` | 保存设置、当前听译会话状态 |
+| `activeTab` / `scripting` | 用户操作时向当前标签页注入内容脚本 |
+| `tabCapture` | 仅在你点击「AI 听译」时捕获当前标签页音频用于语音识别 |
+| `offscreen` | 在后台文档中处理音频分段与录音 |
+| `contextMenus` | 右键菜单「用译幕翻译所选文本」 |
+| `host_permissions` (`http/https`) | 内容脚本注入页面、后台代发翻译请求（避免页面 CORS/CSP 限制），以及探测本机 `127.0.0.1:8765` 上的本地语音识别服务 |
+
+## 项目结构
+
+```
+START-HERE.md             给分享包接收者的快速上手说明（安装扩展、启动本地语音识别）
+src/
+  manifest.json           MV3 清单
+  shared/config.js        默认设置、语言、服务商预设、配置校验与规范化
+  shared/ai.js            翻译/听译请求层：AI 批量翻译与解析回退、免费分块翻译、STT、错误映射
+  background/index.js     Service Worker：消息路由、翻译缓存、内容脚本注入、offscreen 管理与 tabCapture
+  offscreen/              听译音频管线：getUserMedia → 音量检测 → 3.6s 分段录制 → STT → 翻译 → 回传
+  content/                页面内容脚本：overlay 覆盖层（Shadow DOM）、划词、整页翻译、视频字幕控制器
+  popup/                  弹窗 UI（392×596，文本 / 视频 / 设置三个页签）
+scripts/                  构建与打包脚本（esbuild 打包、图标生成、扩展 zip、package-share.mjs 完整分享包）
+local-stt/                本地语音识别伴随服务（SenseVoice-Small ONNX + sherpa-onnx，OpenAI 兼容 STT）
+  server.py               HTTP 服务（/health、/v1/models、/v1/audio/transcriptions）
+  download_model.py       下载 int8 模型与 tokens（hf-mirror 优先）
+  setup.bat / start.bat   Windows 一键安装 / 启动（另附同名副本 `语音识别start.bat`）
+  wheels/                 离线 Python 安装包（Windows x64：sherpa-onnx / sherpa-onnx-core / numpy，Python 3.12 与 3.13）
+  models/sense-voice/     模型文件（本工作区已下载）
+tests/                    Node 单元测试与基于系统 Edge 的浏览器端 E2E
+docs/screenshots/         E2E 过程中截取的界面截图
+release/                  打包好的扩展 zip（yimu-ai-translator-v1.0.0.zip）与完整分享包（...-full.zip）
+```
+
+## 测试
+
+```bash
+npm test            # 32 个单元测试：配置校验、AI 请求与解析、免费引擎分块、STT、错误映射、字幕提示决策表等
+npm run test:e2e    # 20 个浏览器端 E2E（Playwright-core 驱动系统 Edge，内置本地 mock 服务）
+```
+
+E2E 覆盖：弹窗文本翻译/复制、划词气泡与卡片、整页翻译与还原、设置校验/预设/测试连接/保存、YouTube 网页字幕翻译与原生恢复、HTML5 视频字幕轨翻译与字幕锚定、双语/字号/主题、容器全屏与视频原生全屏、静音预览视频的专用提示、AI 听译覆盖层消息流、弹窗实时听译状态与 STT 未配置提示、本地模型就绪后免费引擎可直接开启听译并一键填表，以及通过合成音频流驱动真实 `offscreen.js` 完成「录音 → 转 16 kHz WAV → STT → 翻译 → 字幕回传」的完整管线。E2E 对本地模型探测做了桩（`noLocal` / `mockLocal`），因此无论本机是否运行 `local-stt`，结果都一致。
+
+字幕提示逻辑（`describeCaptionHint` / `unsupportedTwitchPageMessage`）是纯函数，单测覆盖 YouTube CC、Twitch 无自动字幕、静音/暂停预览、无字幕轨、等待 cue 五类分支；Twitch 域名分支因本环境无法访问 twitch.tv 仅做了纯函数单测，浏览器内用静音预览页（`tests/fixtures/preview-mock.html`）验证了页面提示与弹窗状态栏的联动。
+
+本地模型的真实链路另行实测（不依赖 mock）：`server.py` 用真实 16 kHz 语音 WAV 识别出中文/英文文本（单段 0.09–0.15 秒）；扩展的 `transcribeAudio()` 以真实 multipart 调通 `127.0.0.1:8765` 并拿到识别结果；浏览器内用语音音频流驱动真实 `offscreen.js` 完成「MediaRecorder 录音 → 解码转 WAV → 本地 SenseVoice → 免费翻译 MyMemory → 回传字幕」，得到两条中文字幕（如 “The tribal chieftain called for the boy.” → “部落酋长叫来了那个男孩。”）。
+
+E2E 默认使用 `C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe`，在其他环境运行时请修改 `tests/e2e.mjs` 顶部的浏览器路径。
+
+## 已知限制
+
+- 免费引擎（MyMemory）为公共服务，受每日额度与速率限制；批量长文会自动分块，命中限额时提示切换 AI 引擎。
+- AI 听译按约 3.6 秒分段，字幕存在固有延迟（通常 2–6 秒，取决于 STT 与翻译模型速度）；无法像人工字幕那样整句切分。静音或音量过低时会跳过分段。
+- AI 听译捕获的是标签页正在播放的音频，因此仅对能正常发声的 `http/https` 页面有效；`chrome://`、扩展商店、本地 `file://` 页面无法注入内容脚本。
+- 网页字幕翻译依赖站点字幕 DOM 结构（已适配 YouTube 与 Bilibili 播放器类名）；站点改版后可能需要更新选择器。HTML5 `<track>` 字幕轨支持较完整。Twitch 的 CC 由 Twitch 播放器自行绘制，未做站点适配，且本环境无法访问 Twitch 实站，因此 Twitch 直播/回放推荐使用「AI 听译」（站点无关，适用于标准 `<video>` 播放器）。
+- 在 Twitch 日程/列表页（如 `twitch.tv/<频道>/schedule`）点「字幕翻译」会被立即拒绝并提示改用 AI 听译；在只有静音/暂停预览视频的页面，约 5 秒后会提示“检测到的是静音/暂停的预览视频”而不是一直显示笼统的“还没等到字幕”。
+- 自动化测试环境无法完成需要真实用户手势的标签页音频捕获，因此「真实视频 + 真实浏览器标签页音频」的 AI 听译链路未在无头浏览器中实跑；但录音分段、WAV 转换、本地 SenseVoice 转写、免费翻译与字幕回传已用真实语音音频流驱动真实 `offscreen.js` 实测通过，捕获入口（后台 `tabCapture.getMediaStreamId` + offscreen `getUserMedia` 约束）按官方文档实现。首次在真实浏览器中使用时如遇到权限类报错，请重新点击工具栏图标或按 `Alt+Shift+Y` 后重试。
+- 本地模型需要保持 `local-stt` 服务窗口开启；关闭后扩展会回到「未检测到本地语音识别」状态，需要重新启动。扩展自动发现固定探测 `127.0.0.1:8765`，若改端口（`--port`），请在设置里手动填写 STT 地址。

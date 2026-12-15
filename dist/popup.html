@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>译幕 YIMU</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true">
+      <symbol id="i-brand" viewBox="0 0 128 128">
+        <rect x="4" y="4" width="120" height="120" rx="31" fill="#181511" />
+        <rect x="4" y="4" width="120" height="120" rx="31" fill="none" stroke="#FF5B2E" stroke-width="3" stroke-opacity=".35" />
+        <path d="M47 32.5c0-3.6 3.9-5.8 7-4L93.5 55c3 1.8 3 6.2 0 8L54 89.5c-3.1 1.8-7-.4-7-4v-53Z" fill="#FF5B2E" />
+        <rect x="34" y="99" width="46" height="8" rx="4" fill="#F7F1E6" />
+        <circle cx="90" cy="103" r="5" fill="#FF5B2E" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h14m0 0-4-4m4 4-4 4M20 16H6m0 0 4 4m-4-4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="2" /><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></symbol>
+      <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6.5 9H3v6h3.5L11 19V5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></symbol>
+      <symbol id="i-speaker-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.4" fill="currentColor" /></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4.5 13.2H11L9.6 22 19.5 10.2H13L13 2Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" /></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 3.5 12.9 9l5.6 1.9-5.6 1.9L11 18.3l-1.9-5.5L3.5 10.9 9.1 9 11 3.5ZM18.6 15l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" /></symbol>
+      <symbol id="i-cc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.9" /><path d="M10.2 9.8a2.7 2.7 0 1 0 0 4.4M17.2 9.8a2.7 2.7 0 1 0 0 4.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" /></symbol>
+      <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7.5v9M20 10v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></symbol>
+      <symbol id="i-select" viewBox="0 0 24 24"><path d="M5 8V5h3M16 5h3v3M19 16v3h-3M8 19H5v-3M12 7v10M9.5 7h5M9.5 17h5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.5h7.5L18.5 8v12.5H6V3.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" /><path d="M13.5 3.5V8h5M9 12h6M9 15.5h4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" /></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2c0-.9 1-1.5 1.8-1L18.6 11c.7.4.7 1.5 0 1.9l-8.8 5.8c-.8.5-1.8-.1-1.8-1V5.2Z" fill="currentColor" /></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.6" fill="currentColor" /></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2.6" fill="none" stroke="currentColor" stroke-width="1.9" /><path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" /></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.9" /><path d="M12 11v6M12 7.6v.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" /><path d="M3.5 12h17M12 3c2.6 2.5 4 5.5 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.5-4-9s1.4-6.5 4-9Z" fill="none" stroke="currentColor" stroke-width="1.8" /></symbol>
+    </svg>
+
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark"><svg viewBox="0 0 128 128" aria-hidden="true"><use href="#i-brand" /></svg></span>
+          <span class="brand-name">译幕</span>
+          <span class="brand-en">YIMU</span>
+        </div>
+        <button class="engine-pill" id="enginePill" type="button" title="更换翻译引擎">
+          <span class="engine-dot"></span>
+          <span id="enginePillText">极速引擎</span>
+          <svg class="ic ic-xs" aria-hidden="true"><use href="#i-chevron" /></svg>
+        </button>
+      </header>
+
+      <nav class="tabs" id="tabs" role="tablist" aria-label="功能导航" data-active="0">
+        <span class="tab-slider" aria-hidden="true"></span>
+        <button class="tab is-active" type="button" role="tab" aria-selected="true" data-view="text">
+          <span>文本</span>
+        </button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-view="video">
+          <span>视频</span>
+          <i class="tab-dot" id="tabLiveDot" hidden></i>
+        </button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-view="settings">
+          <span>设置</span>
+        </button>
+      </nav>
+
+      <main class="views">
+        <!-- ============================== 文本 ============================== -->
+        <section class="view is-active" data-view="text" role="tabpanel" aria-label="文本翻译">
+          <div class="page-head">
+            <p class="eyebrow">YIMU · INSTANT TRANSLATION</p>
+            <h1>今天，想翻译点什么？</h1>
+          </div>
+
+          <div class="composer">
+            <div class="lang-row">
+              <label class="select-wrap">
+                <span class="sr-only">源语言</span>
+                <select id="sourceLang" aria-label="源语言"></select>
+                <svg class="ic ic-xs" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </label>
+              <button class="swap-btn" id="swapLang" type="button" aria-label="交换语言" title="交换语言">
+                <svg class="ic" aria-hidden="true"><use href="#i-swap" /></svg>
+              </button>
+              <label class="select-wrap">
+                <span class="sr-only">目标语言</span>
+                <select id="targetLang" aria-label="目标语言"></select>
+                <svg class="ic ic-xs" aria-hidden="true"><use href="#i-chevron" /></svg>
+              </label>
+              <span class="char-count" id="charCount">0 / 3000</span>
+            </div>
+
+            <div class="textarea-wrap">
+              <textarea
+                id="textInput"
+                rows="3"
+                maxlength="3000"
+                spellcheck="false"
+                autocomplete="off"
+                placeholder="输入或粘贴要翻译的文字…"
+                aria-label="待翻译文本"
+              ></textarea>
+              <button class="clear-btn" id="clearText" type="button" aria-label="清空输入" title="清空" hidden>
+                <svg class="ic ic-xs" aria-hidden="true"><use href="#i-close" /></svg>
+              </button>
+            </div>
+
+            <div class="composer-foot">
+              <span class="kbd-hint"><kbd>Ctrl</kbd><span>+</span><kbd>Enter</kbd><span>快速翻译</span></span>
+              <button class="btn btn-primary btn-translate" id="translateBtn" type="button">
+                <span class="btn-label">翻译</span>
+                <svg class="ic ic-sm" aria-hidden="true"><use href="#i-arrow" /></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="empty-result" id="emptyResult">
+            <div class="empty-glyph" aria-hidden="true">
+              <span class="glyph-cn">译</span>
+              <span class="glyph-en">A</span>
+            </div>
+            <div class="empty-copy">
+              <strong>译文会出现在这里</strong>
+              <p>支持 14 种常用语言，AI 引擎更懂语境和语气。</p>
+            </div>
+          </div>
+
+          <div class="result-card" id="resultCard" hidden>
+            <div class="result-head">
+              <div class="result-label">
+                <span class="result-kicker">译文</span>
+                <span class="result-lang" id="resultLang">简体中文</span>
+              </div>
+              <div class="result-actions">
+                <button class="icon-action" id="copyResultBtn" type="button" aria-label="复制译文" title="复制译文" disabled>
+                  <svg class="ic ic-sm" aria-hidden="true"><use href="#i-copy" /></svg>
+                </button>
+                <button class="icon-action" id="speakResultBtn" type="button" aria-label="朗读译文" title="朗读译文" disabled>
+                  <svg class="ic ic-sm" aria-hidden="true"><use href="#i-volume" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="result-text" id="resultText" aria-live="polite"></div>
+            <div class="result-meta" id="resultMeta"></div>
+          </div>
+
+          <div class="section-row">
+            <span class="section-title">网页工具</span>
+            <span class="section-rule"></span>
+          </div>
+
+          <div class="tool-grid">
+            <div class="tool-card" id="selectionCard">
+              <div class="tool-icon"><svg class="ic" aria-hidden="true"><use href="#i-select" /></svg></div>
+              <div class="tool-copy">
+                <strong>划词翻译</strong>
+                <span id="selectionSub">选中文字，气泡一点即译</span>
+              </div>
+              <button class="switch is-on" id="selectionToggle" type="button" role="switch" aria-checked="true" aria-label="划词翻译">
+                <span></span>
+              </button>
+            </div>
+
+            <div class="tool-card" id="pageCard">
+              <div class="tool-icon"><svg class="ic" aria-hidden="true"><use href="#i-doc" /></svg></div>
+              <div class="tool-copy">
+                <strong>整页翻译</strong>
+                <span id="pageCardSub">一键译成简体中文</span>
+              </div>
+              <button class="round-action" id="pageToggle" type="button" aria-label="翻译当前页面" title="翻译当前页面">
+                <svg class="ic ic-sm" aria-hidden="true"><use href="#i-play" /></svg>
+              </button>
+              <div class="tool-progress" id="pageProgress" hidden><i id="pageProgressBar"></i></div>
+            </div>
+          </div>
+
+          <div class="tools-note" id="toolsNote" hidden></div>
+          <p class="privacy-line"><svg class="ic ic-xs" aria-hidden="true"><use href="#i-lock" /></svg>内容只发送给你配置的翻译服务，密钥保存在本机。</p>
+        </section>
+
+        <!-- ============================== 视频 ============================== -->
+        <section class="view" data-view="video" role="tabpanel" aria-label="视频字幕">
+          <div class="video-hero">
+            <div class="hero-film" aria-hidden="true">
+              <span class="film-card film-card-back"></span>
+              <span class="film-card film-card-front">
+                <i class="film-dot"></i>
+                <i class="film-line"></i>
+                <i class="film-line film-line-short"></i>
+              </span>
+            </div>
+            <div class="hero-top">
+              <span class="hero-badge"><i></i>LIVE SUBTITLES</span>
+              <span class="hero-site" id="siteChip">当前页面</span>
+            </div>
+            <div class="hero-title">让每一帧<br /><span>都听得懂。</span></div>
+            <div class="hero-caption" aria-hidden="true">
+              <span class="hero-cap-tr">这一刻，世界不再需要翻译。</span>
+              <span class="hero-cap-src">Every moment, finally understood.</span>
+            </div>
+          </div>
+
+          <div class="mode-grid" id="modeGrid" role="radiogroup" aria-label="字幕模式">
+            <button class="mode-card" type="button" role="radio" aria-checked="false" data-mode="captions">
+              <span class="mode-icon"><svg class="ic" aria-hidden="true"><use href="#i-cc" /></svg></span>
+              <span class="mode-copy">
+                <strong>字幕翻译</strong>
+                <small>读取视频 CC 字幕<br />覆盖为译文</small>
+              </span>
+              <span class="mode-check" aria-hidden="true"><svg class="ic ic-xs"><use href="#i-check" /></svg></span>
+            </button>
+            <button class="mode-card" type="button" role="radio" aria-checked="false" data-mode="live">
+              <span class="mode-icon"><svg class="ic" aria-hidden="true"><use href="#i-wave" /></svg></span>
+              <span class="mode-copy">
+                <strong>AI 听译 <em>LIVE</em></strong>
+                <small id="liveModeSub">捕获标签页声音<br />边说边译</small>
+              </span>
+              <span class="mode-check" aria-hidden="true"><svg class="ic ic-xs"><use href="#i-check" /></svg></span>
+            </button>
+          </div>
+
+          <div class="stt-banner" id="sttBanner" hidden>
+            <svg class="ic ic-sm" aria-hidden="true"><use href="#i-info" /></svg>
+            <span id="sttBannerText">AI 听译需要语音识别（STT）服务，免费极速引擎不包含语音识别。请配置 OpenAI / Groq 等兼容接口；视频自带字幕时改用「字幕翻译」即可，无需任何配置。</span>
+            <button class="link-btn" id="gotoSttBtn" type="button">去配置</button>
+          </div>
+
+          <button class="btn-caption" id="captionBtn" type="button">
+            <span class="caption-btn-icon" id="captionBtnIcon"><svg class="ic ic-sm" aria-hidden="true"><use href="#i-cc" /></svg></span>
+            <span id="captionBtnText">开启实时字幕</span>
+          </button>
+
+          <div class="video-message" id="videoMessage" hidden></div>
+
+          <div class="session-bar" id="sessionBar" hidden>
+            <div class="eq-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <div class="session-copy">
+              <strong id="sessionTitle">实时字幕运行中</strong>
+              <span id="sessionDesc">切到其他页签也会继续工作</span>
+            </div>
+          </div>
+
+          <div class="prefs-card">
+            <div class="pref-row">
+              <div class="pref-label">
+                <strong>双语字幕</strong>
+                <span>译文下方保留原文</span>
+              </div>
+              <button class="switch is-on" id="prefBilingual" type="button" role="switch" aria-checked="true" aria-label="双语字幕">
+                <span></span>
+              </button>
+            </div>
+            <div class="pref-row">
+              <div class="pref-label">
+                <strong>字幕大小</strong>
+                <span>随屏幕宽度自适应</span>
+              </div>
+              <div class="seg" id="sizeSeg" role="group" aria-label="字幕大小">
+                <button type="button" data-size="sm" aria-pressed="false">小</button>
+                <button type="button" data-size="md" aria-pressed="true">中</button>
+                <button type="button" data-size="lg" aria-pressed="false">大</button>
+              </div>
+            </div>
+            <div class="pref-row">
+              <div class="pref-label">
+                <strong>字幕样式</strong>
+                <span>三种风格随时切换</span>
+              </div>
+              <div class="seg seg-theme" id="themeSeg" role="group" aria-label="字幕样式">
+                <button type="button" data-theme="cinema" aria-pressed="true"><i class="swatch swatch-cinema"></i>影院</button>
+                <button type="button" data-theme="outline" aria-pressed="false"><i class="swatch swatch-outline"></i>描边</button>
+                <button type="button" data-theme="paper" aria-pressed="false"><i class="swatch swatch-paper"></i>纸感</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================== 设置 ============================== -->
+        <section class="view" data-view="settings" role="tabpanel" aria-label="引擎设置">
+          <div class="page-head">
+            <p class="eyebrow">SETTINGS · ENGINE</p>
+            <h1>选择你的翻译引擎</h1>
+            <p class="page-sub">极速引擎开箱即用；AI 大模型译文更自然，也更懂上下文；AI 听译需另配语音识别。</p>
+          </div>
+
+          <div class="engine-grid">
+            <button class="engine-card" id="engineFree" type="button" data-engine="free" aria-pressed="false">
+              <span class="engine-icon"><svg class="ic" aria-hidden="true"><use href="#i-bolt" /></svg></span>
+              <span class="engine-copy">
+                <strong>极速翻译</strong>
+                <small>免费 · 无需密钥</small>
+              </span>
+              <span class="engine-check" aria-hidden="true"><svg class="ic ic-xs"><use href="#i-check" /></svg></span>
+            </button>
+            <button class="engine-card" id="engineAi" type="button" data-engine="ai" aria-pressed="false">
+              <span class="engine-icon"><svg class="ic" aria-hidden="true"><use href="#i-spark" /></svg></span>
+              <span class="engine-copy">
+                <strong>AI 大模型</strong>
+                <small>更自然 · 支持上下文</small>
+              </span>
+              <span class="engine-check" aria-hidden="true"><svg class="ic ic-xs"><use href="#i-check" /></svg></span>
+            </button>
+          </div>
+
+          <div class="note-card" id="freeNote">
+            <strong>零配置，即刻可用（文本 · 划词 · 整页 · 字幕翻译）</strong>
+            <p>极速翻译使用 MyMemory 公共翻译接口，适合短句、日常网页和视频自带字幕的翻译；它不包含语音识别，AI 听译需配置下方的 Speech-to-Text 服务。公共接口有每日免费额度，长文或高质量需求建议切换到 AI 大模型。</p>
+          </div>
+
+          <div class="form-card" id="aiPanel" hidden>
+            <div class="form-card-title">
+              <strong>AI 接口</strong>
+              <span>OpenAI 兼容格式</span>
+            </div>
+
+            <div class="preset-row" id="presetRow" role="group" aria-label="服务商预设">
+              <button type="button" class="preset-chip" data-preset="openai">OpenAI</button>
+              <button type="button" class="preset-chip" data-preset="deepseek">DeepSeek</button>
+              <button type="button" class="preset-chip" data-preset="groq">Groq</button>
+              <button type="button" class="preset-chip" data-preset="custom">自定义</button>
+            </div>
+            <p class="preset-note" id="presetNote">选择预设会自动填入接口地址和推荐模型，仍可手动修改。</p>
+
+            <label class="field">
+              <span class="field-label">Base URL</span>
+              <input id="aiBaseUrl" type="url" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1" />
+            </label>
+            <label class="field">
+              <span class="field-label">API Key</span>
+              <span class="input-wrap">
+                <input id="aiApiKey" type="password" spellcheck="false" autocomplete="off" placeholder="sk-…（本地模型可留空）" />
+                <button class="reveal-btn" id="aiKeyToggle" type="button" aria-label="显示 API Key">显示</button>
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">文本模型</span>
+              <input id="aiChatModel" type="text" spellcheck="false" autocomplete="off" placeholder="如 gpt-4o-mini / deepseek-chat" />
+            </label>
+          </div>
+
+          <div class="form-divider" id="sttSection">
+            <span>语音识别 · 用于 AI 听译</span>
+          </div>
+
+          <div class="form-card">
+            <div class="form-card-title">
+              <strong>Speech-to-Text</strong>
+              <span class="stt-status" id="sttStatus">听译尚未配置</span>
+            </div>
+            <p class="form-hint">调用 OpenAI 兼容的 <code>/audio/transcriptions</code> 接口。DeepSeek 不提供语音识别，可把下面三项指向 Groq 或 OpenAI。</p>
+
+            <div class="local-stt" id="localSttRow">
+              <span class="local-stt-dot" aria-hidden="true"></span>
+              <span class="local-stt-text" id="localSttText">正在检测本地语音识别服务…</span>
+              <button class="link-btn" id="useLocalSttBtn" type="button" hidden>填入本地模型</button>
+            </div>
+
+            <label class="field">
+              <span class="field-label">语音识别 Base URL <em>选填</em></span>
+              <input id="sttBaseUrl" type="url" spellcheck="false" autocomplete="off" placeholder="https://api.groq.com/openai/v1" />
+            </label>
+            <label class="field">
+              <span class="field-label">语音识别 API Key <em>选填</em></span>
+              <span class="input-wrap">
+                <input id="sttApiKey" type="password" spellcheck="false" autocomplete="off" placeholder="gsk_…（或 OpenAI Key）" />
+                <button class="reveal-btn" id="sttKeyToggle" type="button" aria-label="显示语音识别 API Key">显示</button>
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">语音识别模型</span>
+              <input id="sttModel" type="text" spellcheck="false" autocomplete="off" placeholder="如 whisper-1 / whisper-large-v3-turbo" />
+            </label>
+          </div>
+
+          <div class="test-result" id="testResult" hidden aria-live="polite"></div>
+
+          <div class="settings-actions">
+            <button class="btn btn-secondary" id="testBtn" type="button">测试翻译连接</button>
+            <button class="btn btn-primary" id="saveBtn" type="button">保存设置</button>
+          </div>
+
+          <p class="privacy-line"><svg class="ic ic-xs" aria-hidden="true"><use href="#i-lock" /></svg>密钥仅保存在本机浏览器，翻译内容只发送给你配置的服务商。</p>
+        </section>
+      </main>
+
+      <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

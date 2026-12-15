@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Muted preview video (mock)</title>
+<style>
+  html, body { margin: 0; background: #0e0e10; color: #efeff1; font-family: system-ui, sans-serif; }
+  header { padding: 14px 18px; font-size: 18px; font-weight: 700; }
+  main { padding: 0 18px 24px; }
+  p { color: #adadb8; font-size: 13px; }
+  video { display: block; width: 640px; height: 360px; max-width: 100%; background: #000; border-radius: 8px; object-fit: cover; }
+</style>
+</head>
+<body>
+  <header>Channel schedule · muted preview (mock)</header>
+  <main>
+    <p>A page with only a muted preview video and no caption track, like a channel schedule page.</p>
+    <video id="preview" src="/demo.mp4" muted autoplay loop playsinline></video>
+  </main>
+</body>
+</html>
