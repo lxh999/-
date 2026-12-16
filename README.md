@@ -6,6 +6,14 @@
 | --- | --- | --- | --- |
 | ![popup](docs/screenshots/popup-text-result.png) | ![selection](docs/screenshots/selection-card.png) | ![captions](docs/screenshots/video-captions.png) | ![live](docs/screenshots/video-live-subtitles.png) |
 
+## 直接下载
+
+- **完整分享包（推荐）**：[`yimu-ai-translator-v1.0.2-full.zip`](https://github.com/lxh999/-/releases/download/v1.0.2/yimu-ai-translator-v1.0.2-full.zip)（约 209 MB）——含可直接加载的扩展、本地语音识别模型与离线安装包、源码、测试和文档。首次使用请按 [`START-HERE.md`](START-HERE.md) 操作。
+- **仅扩展本体**：[`yimu-ai-translator-v1.0.2.zip`](https://github.com/lxh999/-/releases/download/v1.0.2/yimu-ai-translator-v1.0.2.zip)（约 207 KB）。
+- 全部版本与更新记录见 [Releases](https://github.com/lxh999/-/releases)。
+
+> 本仓库保存源码与文档（不含 228 MB 模型、离线 wheel 与打包产物）；模型、离线依赖包和完整分享包都在上面的 Release 附件里。从仓库克隆源码后如需本地听译，请按 `local-stt/README.md` 运行 `setup.bat`（或下载完整分享包），再执行 `npm install` 恢复依赖。
+
 ## 功能一览
 
 **文本（第一个页签）**
