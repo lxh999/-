@@ -107,6 +107,9 @@ const state = {
   injectable: false,
   contentReady: false,
   contentError: '',
+  contentVersion: '',
+  manifestVersion: '',
+  contentStale: false,
   ensuring: null,
   view: '',
   videoMode: loadVideoMode(),
@@ -217,6 +220,7 @@ async function ensureContent(force = false) {
       if (res && res.ok) {
         state.contentReady = true;
         state.contentError = '';
+        await refreshContentVersion();
         return true;
       }
       state.contentError = (res && res.error) || '当前页面不支持翻译';
@@ -229,6 +233,53 @@ async function ensureContent(force = false) {
     }
   })();
   return state.ensuring;
+}
+
+/**
+ * The content script loaded in an already-open tab may predate an extension update
+ * (manifest/background reloads from disk, the page keeps the old injected script).
+ * Compare its reported version with the manifest so the popup can ask for a refresh.
+ */
+async function refreshContentVersion() {
+  if (!state.contentReady || state.tabId === null) {
+    state.contentStale = false;
+    renderUpdateBanner();
+    return;
+  }
+  let version = '';
+  try {
+    const ping = await chrome.tabs.sendMessage(state.tabId, { type: 'PING' });
+    version = ping && ping.version ? String(ping.version) : '';
+  } catch {
+    version = '';
+  }
+  state.contentVersion = version;
+  let manifestVersion = '';
+  try {
+    manifestVersion = chrome.runtime.getManifest().version;
+  } catch {
+    manifestVersion = '';
+  }
+  state.manifestVersion = manifestVersion;
+  // An older injected script answers PING without a version field, so a missing version
+  // also means the page is running stale code that was loaded before this build.
+  state.contentStale = Boolean(manifestVersion && version !== manifestVersion);
+  renderUpdateBanner();
+}
+
+function renderUpdateBanner() {
+  const banner = $('updateBanner');
+  if (!banner) return;
+  const stale = Boolean(state.contentStale && state.injectable && state.contentReady);
+  banner.hidden = !stale;
+  if (stale) {
+    const text = $('updateBannerText');
+    if (text) {
+      const current = state.manifestVersion || '最新版本';
+      const pageVersion = state.contentVersion ? `v${state.contentVersion}` : '旧版本';
+      text.textContent = `扩展已更新到 v${current}，当前页面仍运行${pageVersion}的页面脚本，听译字幕与翻译可能显示不全。请刷新页面后再使用。`;
+    }
+  }
 }
 
 async function sendToTab(message) {
@@ -1057,12 +1108,17 @@ function renderVideoChrome() {
       const phase = state.live.phase || '';
       const error = state.live.error || '';
       const degraded = Boolean(state.live.degraded);
+      const updatedAt = Number(state.live.updatedAt) || 0;
+      const stale = updatedAt > 0 && count > 0 && Date.now() - updatedAt > 12000;
       if (count > 0) title.textContent = `实时听译中 · 已生成 ${count} 条`;
       else if (phase === 'processing') title.textContent = '正在识别这一段语音…';
       else if (phase === 'starting') title.textContent = '正在开启 AI 听译…';
       else title.textContent = '正在聆听标签页声音…';
       if (error) {
         desc.textContent = error;
+        bar.classList.add('is-warn');
+      } else if (stale) {
+        desc.textContent = '字幕已超过 12 秒没有更新：可点「停止 AI 听译」后重新开启，或刷新页面后再试';
         bar.classList.add('is-warn');
       } else if (degraded && count > 0) {
         desc.textContent = '翻译服务暂时不可用，正在显示原文（恢复后自动继续翻译）';
@@ -1517,6 +1573,25 @@ function bindEvents() {
   });
   $('captionBtn').addEventListener('click', handleCaptionClick);
   $('gotoSttBtn').addEventListener('click', () => openSettings('stt'));
+  $('updateReloadBtn').addEventListener('click', async () => {
+    if (state.tabId === null) return;
+    try {
+      await chrome.tabs.reload(state.tabId);
+      showToast('已刷新页面，正在重新连接');
+    } catch {
+      showToast('刷新失败，请手动刷新当前页面');
+      return;
+    }
+    state.contentReady = false;
+    state.contentStale = false;
+    state.contentVersion = '';
+    renderUpdateBanner();
+    setTimeout(() => {
+      ensureContent(true)
+        .then(() => renderVideoChrome())
+        .catch(() => undefined);
+    }, 900);
+  });
   $('useLocalSttBtn').addEventListener('click', () => {
     if (!(state.localStt && state.localStt.ok)) return;
     $('sttBaseUrl').value = LOCAL_STT.baseUrl;
@@ -1588,6 +1663,7 @@ async function pollOnce() {
       if (localChanged) renderVideoChrome();
     }
     await refreshLiveState();
+    renderUpdateBanner();
     if (state.view === 'video') {
       await refreshVideoState();
       renderVideoChrome();

@@ -68,6 +68,18 @@ async function saveLive(live) {
   }
 }
 
+// Serialize read-modify-write cycles on the live session so concurrent offscreen messages
+// (status + subtitle + silent warnings) can never overwrite a newer count/phase snapshot.
+let liveChain = Promise.resolve();
+function withLive(fn) {
+  const run = liveChain.then(fn, fn);
+  liveChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
 function makeCacheKey(settings, text, domain, context) {
   const provider =
     settings.engine === 'ai' ? `ai:${settings.baseUrl}:${settings.chatModel}` : 'free';
@@ -226,8 +238,11 @@ async function sendToOffscreen(message, timeoutMs = 5000) {
 }
 
 async function stopLiveInternal({ reason = 'user', notify = true, error = '' } = {}) {
-  const live = state.live;
-  if (live) await saveLive(null);
+  const live = await withLive(async () => {
+    const current = state.live;
+    if (current) await saveLive(null);
+    return current;
+  });
   try {
     await sendToOffscreen({ type: 'OFFSCREEN_STOP' }, 2500);
   } catch {
@@ -319,7 +334,18 @@ async function handleStartLive(message) {
   }
 
   await notifyTab(tabId, { type: 'LIVE_PREPARE' });
-  await saveLive({ tabId, active: true, phase: 'starting', startedAt: Date.now(), count: 0, error: '', degraded: false });
+  await withLive(() =>
+    saveLive({
+      tabId,
+      active: true,
+      phase: 'starting',
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      count: 0,
+      error: '',
+      degraded: false,
+    }),
+  );
 
   try {
     // The stream ID is minted in the service worker (the documented tabCapture + offscreen flow)
@@ -347,7 +373,7 @@ async function handleStartLive(message) {
     const message = /invoked|activeTab|permission/i.test(raw)
       ? '浏览器还没有授予当前标签页的捕获权限。请点击工具栏的译幕图标（或按 Alt+Shift+Y）重新开启'
       : raw;
-    await saveLive(null);
+    await withLive(() => saveLive(null));
     await closeOffscreenDocument();
     await notifyTab(tabId, {
       type: 'LIVE_STOPPED',
@@ -357,66 +383,81 @@ async function handleStartLive(message) {
     return { ok: false, error: message };
   }
 
-  const current = state.live;
-  if (current && current.tabId === tabId) {
-    // Offscreen may already have reported "listening"; keep a sensible phase either way.
-    if (current.phase === 'starting') await saveLive({ ...current, phase: 'listening' });
-  }
+  await withLive(async () => {
+    const current = state.live;
+    if (current && current.tabId === tabId && current.phase === 'starting') {
+      // Offscreen may already have reported "listening"; keep a sensible phase either way.
+      await saveLive({ ...current, phase: 'listening', updatedAt: Date.now() });
+    }
+  });
   return { ok: true };
 }
 
 async function handleOffscreenStatus(message) {
-  const live = state.live;
-  if (!live || live.tabId !== message.tabId) return { ok: true };
-  const next = {
-    ...live,
-    phase: typeof message.phase === 'string' ? message.phase : live.phase,
-    error: typeof message.error === 'string' ? message.error : live.error || '',
-  };
-  if (Number.isInteger(message.count)) next.count = message.count;
-  await saveLive(next);
-  if (next.error) {
-    await notifyTab(next.tabId, { type: 'LIVE_STATUS', phase: next.phase, error: next.error });
-  }
-  return { ok: true };
+  return withLive(async () => {
+    const live = state.live;
+    if (!live || live.tabId !== message.tabId) return { ok: true };
+    const hadError = Boolean(live.error);
+    const next = {
+      ...live,
+      phase: typeof message.phase === 'string' ? message.phase : live.phase,
+      error: typeof message.error === 'string' ? message.error : live.error || '',
+      updatedAt: Date.now(),
+    };
+    // Never let a lagging status snapshot roll the subtitle counter backwards.
+    if (Number.isInteger(message.count)) next.count = Math.max(Number(next.count) || 0, message.count);
+    await saveLive(next);
+    // Also notify when an error clears, otherwise the warning notice stays on the page.
+    if (next.error || hadError) {
+      await notifyTab(next.tabId, { type: 'LIVE_STATUS', phase: next.phase, error: next.error });
+    }
+    return { ok: true };
+  });
 }
 
 async function handleOffscreenSubtitle(message) {
-  const live = state.live;
-  if (!live || live.tabId !== message.tabId) return { ok: true };
-  const next = {
-    ...live,
-    phase: 'listening',
-    count: (live.count || 0) + 1,
-    error: '',
-    degraded: Boolean(message.degraded),
-  };
-  await saveLive(next);
-  await notifyTab(next.tabId, {
-    type: 'LIVE_SUBTITLE',
-    seq: message.seq,
-    original: message.original,
-    translation: message.translation,
-    degraded: Boolean(message.degraded),
+  return withLive(async () => {
+    const live = state.live;
+    if (!live || live.tabId !== message.tabId) return { ok: true };
+    const now = Date.now();
+    const next = {
+      ...live,
+      phase: 'listening',
+      count: (Number(live.count) || 0) + 1,
+      error: '',
+      degraded: Boolean(message.degraded),
+      updatedAt: now,
+      lastSubtitleAt: now,
+    };
+    await saveLive(next);
+    await notifyTab(next.tabId, {
+      type: 'LIVE_SUBTITLE',
+      seq: message.seq,
+      original: message.original,
+      translation: message.translation,
+      degraded: Boolean(message.degraded),
+    });
+    return { ok: true };
   });
-  return { ok: true };
 }
 
 async function handleOffscreenStopped(message) {
-  const live = state.live;
-  if (!live || live.tabId !== message.tabId) {
-    // Session already ended from our side; still release any lingering offscreen document.
+  return withLive(async () => {
+    const live = state.live;
+    if (!live || live.tabId !== message.tabId) {
+      // Session already ended from our side; still release any lingering offscreen document.
+      await closeOffscreenDocument();
+      return { ok: true };
+    }
+    await saveLive(null);
     await closeOffscreenDocument();
+    await notifyTab(live.tabId, {
+      type: 'LIVE_STOPPED',
+      reason: message.reason || 'stopped',
+      error: message.error || '',
+    });
     return { ok: true };
-  }
-  await saveLive(null);
-  await closeOffscreenDocument();
-  await notifyTab(live.tabId, {
-    type: 'LIVE_STOPPED',
-    reason: message.reason || 'stopped',
-    error: message.error || '',
   });
-  return { ok: true };
 }
 
 const HANDLERS = {

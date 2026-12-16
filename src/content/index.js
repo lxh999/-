@@ -15,6 +15,14 @@ import { CaptionController } from './captions.js';
   /*  Shadow DOM host                                                   */
   /* ------------------------------------------------------------------ */
 
+  // A re-injected content script can inherit a host left behind by an earlier build
+  // (for example after the extension was updated): drop it so only one overlay exists.
+  try {
+    document.querySelectorAll('#yimu-root').forEach((old) => old.remove());
+  } catch {
+    // Ignore.
+  }
+
   const host = document.createElement('div');
   host.id = 'yimu-root';
   host.setAttribute('data-yimu-ui', '');
@@ -160,7 +168,7 @@ import { CaptionController } from './captions.js';
   /* ------------------------------------------------------------------ */
 
   const handlers = {
-    PING: async () => ({ ok: true }),
+    PING: async () => ({ ok: true, version: chrome.runtime.getManifest().version }),
 
     PAGE_TRANSLATE_START: async () => {
       await ready;

@@ -1006,6 +1006,15 @@ async function saveLive(live) {
     console.warn("[\u8BD1\u5E55] failed to persist live state", error);
   }
 }
+var liveChain = Promise.resolve();
+function withLive(fn) {
+  const run = liveChain.then(fn, fn);
+  liveChain = run.then(
+    () => void 0,
+    () => void 0
+  );
+  return run;
+}
 function makeCacheKey(settings, text, domain, context) {
   const provider = settings.engine === "ai" ? `ai:${settings.baseUrl}:${settings.chatModel}` : "free";
   return [provider, settings.sourceLang, settings.targetLang, domain, context || "", text].join("");
@@ -1139,8 +1148,11 @@ async function sendToOffscreen(message, timeoutMs = 5e3) {
   ]);
 }
 async function stopLiveInternal({ reason = "user", notify = true, error = "" } = {}) {
-  const live = state.live;
-  if (live) await saveLive(null);
+  const live = await withLive(async () => {
+    const current = state.live;
+    if (current) await saveLive(null);
+    return current;
+  });
   try {
     await sendToOffscreen({ type: "OFFSCREEN_STOP" }, 2500);
   } catch {
@@ -1221,7 +1233,18 @@ async function handleStartLive(message) {
     return { ok: false, error: error.message };
   }
   await notifyTab(tabId, { type: "LIVE_PREPARE" });
-  await saveLive({ tabId, active: true, phase: "starting", startedAt: Date.now(), count: 0, error: "", degraded: false });
+  await withLive(
+    () => saveLive({
+      tabId,
+      active: true,
+      phase: "starting",
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+      count: 0,
+      error: "",
+      degraded: false
+    })
+  );
   try {
     const streamId = await new Promise((resolve, reject) => {
       try {
@@ -1244,7 +1267,7 @@ async function handleStartLive(message) {
   } catch (error) {
     const raw = error && error.message || "\u5F00\u542F\u542C\u8BD1\u5931\u8D25";
     const message2 = /invoked|activeTab|permission/i.test(raw) ? "\u6D4F\u89C8\u5668\u8FD8\u6CA1\u6709\u6388\u4E88\u5F53\u524D\u6807\u7B7E\u9875\u7684\u6355\u83B7\u6743\u9650\u3002\u8BF7\u70B9\u51FB\u5DE5\u5177\u680F\u7684\u8BD1\u5E55\u56FE\u6807\uFF08\u6216\u6309 Alt+Shift+Y\uFF09\u91CD\u65B0\u5F00\u542F" : raw;
-    await saveLive(null);
+    await withLive(() => saveLive(null));
     await closeOffscreenDocument();
     await notifyTab(tabId, {
       type: "LIVE_STOPPED",
@@ -1253,61 +1276,74 @@ async function handleStartLive(message) {
     });
     return { ok: false, error: message2 };
   }
-  const current = state.live;
-  if (current && current.tabId === tabId) {
-    if (current.phase === "starting") await saveLive({ ...current, phase: "listening" });
-  }
+  await withLive(async () => {
+    const current = state.live;
+    if (current && current.tabId === tabId && current.phase === "starting") {
+      await saveLive({ ...current, phase: "listening", updatedAt: Date.now() });
+    }
+  });
   return { ok: true };
 }
 async function handleOffscreenStatus(message) {
-  const live = state.live;
-  if (!live || live.tabId !== message.tabId) return { ok: true };
-  const next = {
-    ...live,
-    phase: typeof message.phase === "string" ? message.phase : live.phase,
-    error: typeof message.error === "string" ? message.error : live.error || ""
-  };
-  if (Number.isInteger(message.count)) next.count = message.count;
-  await saveLive(next);
-  if (next.error) {
-    await notifyTab(next.tabId, { type: "LIVE_STATUS", phase: next.phase, error: next.error });
-  }
-  return { ok: true };
+  return withLive(async () => {
+    const live = state.live;
+    if (!live || live.tabId !== message.tabId) return { ok: true };
+    const hadError = Boolean(live.error);
+    const next = {
+      ...live,
+      phase: typeof message.phase === "string" ? message.phase : live.phase,
+      error: typeof message.error === "string" ? message.error : live.error || "",
+      updatedAt: Date.now()
+    };
+    if (Number.isInteger(message.count)) next.count = Math.max(Number(next.count) || 0, message.count);
+    await saveLive(next);
+    if (next.error || hadError) {
+      await notifyTab(next.tabId, { type: "LIVE_STATUS", phase: next.phase, error: next.error });
+    }
+    return { ok: true };
+  });
 }
 async function handleOffscreenSubtitle(message) {
-  const live = state.live;
-  if (!live || live.tabId !== message.tabId) return { ok: true };
-  const next = {
-    ...live,
-    phase: "listening",
-    count: (live.count || 0) + 1,
-    error: "",
-    degraded: Boolean(message.degraded)
-  };
-  await saveLive(next);
-  await notifyTab(next.tabId, {
-    type: "LIVE_SUBTITLE",
-    seq: message.seq,
-    original: message.original,
-    translation: message.translation,
-    degraded: Boolean(message.degraded)
+  return withLive(async () => {
+    const live = state.live;
+    if (!live || live.tabId !== message.tabId) return { ok: true };
+    const now = Date.now();
+    const next = {
+      ...live,
+      phase: "listening",
+      count: (Number(live.count) || 0) + 1,
+      error: "",
+      degraded: Boolean(message.degraded),
+      updatedAt: now,
+      lastSubtitleAt: now
+    };
+    await saveLive(next);
+    await notifyTab(next.tabId, {
+      type: "LIVE_SUBTITLE",
+      seq: message.seq,
+      original: message.original,
+      translation: message.translation,
+      degraded: Boolean(message.degraded)
+    });
+    return { ok: true };
   });
-  return { ok: true };
 }
 async function handleOffscreenStopped(message) {
-  const live = state.live;
-  if (!live || live.tabId !== message.tabId) {
+  return withLive(async () => {
+    const live = state.live;
+    if (!live || live.tabId !== message.tabId) {
+      await closeOffscreenDocument();
+      return { ok: true };
+    }
+    await saveLive(null);
     await closeOffscreenDocument();
+    await notifyTab(live.tabId, {
+      type: "LIVE_STOPPED",
+      reason: message.reason || "stopped",
+      error: message.error || ""
+    });
     return { ok: true };
-  }
-  await saveLive(null);
-  await closeOffscreenDocument();
-  await notifyTab(live.tabId, {
-    type: "LIVE_STOPPED",
-    reason: message.reason || "stopped",
-    error: message.error || ""
   });
-  return { ok: true };
 }
 var HANDLERS = {
   ENSURE_CONTENT: async (message) => {

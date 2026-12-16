@@ -196,6 +196,25 @@
   function sameLanguage(sourceLang, targetLang) {
     return sourceLang !== "auto" && sourceLang === targetLang;
   }
+  function isMostlyTargetScript(text, targetLang) {
+    const chars = String(text || "").replace(/\s+/g, "");
+    if (!chars) return false;
+    const total = chars.length;
+    if (targetLang === "zh-CN" || targetLang === "zh-TW") {
+      const cjk = chars.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g);
+      return Boolean(cjk && cjk.length / total > 0.45);
+    }
+    if (targetLang === "ja") {
+      const kana = chars.match(/[\u3040-\u30ff\u31f0-\u31ff]/g);
+      const cjk = chars.match(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g);
+      return Boolean(kana && kana.length > 0 && (kana.length + (cjk ? cjk.length : 0)) / total > 0.4);
+    }
+    if (targetLang === "ko") {
+      const hangul = chars.match(/[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/g);
+      return Boolean(hangul && hangul.length / total > 0.45);
+    }
+    return false;
+  }
 
   // src/shared/ai.js
   var AI_CHUNK_ITEMS = 24;
@@ -998,6 +1017,7 @@ ${text}` : text;
   var MAX_QUEUE = 2;
   var MAX_CONSECUTIVE_ERRORS = 2;
   var SILENCE_WARNING_AFTER = 3;
+  var NO_VOICE_WARNING = "\u8FDE\u7EED\u51E0\u6BB5\u6CA1\u6709\u68C0\u6D4B\u5230\u4EBA\u58F0\uFF1A\u8BF7\u786E\u8BA4\u89C6\u9891\u672A\u9759\u97F3\uFF0C\u5E76\u4E14\u6B63\u5728\u64AD\u653E\u5BF9\u767D\u6216\u65C1\u767D\u3002";
   var MIME_CANDIDATES = [
     ["audio/webm;codecs=opus", "webm"],
     ["audio/webm", "webm"],
@@ -1005,9 +1025,13 @@ ${text}` : text;
     ["audio/mp4", "mp4"]
   ];
   var session = null;
-  function notifyBg(payload) {
+  function notifyBg(payload, timeoutMs = 4e3) {
     try {
-      return chrome.runtime.sendMessage(payload).catch(() => void 0);
+      const sent = chrome.runtime.sendMessage(payload).catch(() => void 0);
+      return Promise.race([
+        sent,
+        new Promise((resolve) => setTimeout(resolve, timeoutMs))
+      ]);
     } catch {
       return Promise.resolve(void 0);
     }
@@ -1141,16 +1165,15 @@ ${text}` : text;
     while (session === sess && sess.active && !sess.stopped) {
       const segment = await captureSegment(sess, CHUNK_MS);
       if (session !== sess || !sess.active || sess.stopped) break;
-      const hasVoice = segment && segment.blob && segment.blob.size >= MIN_BLOB_SIZE && segment.peakDb > VOICE_DB_THRESHOLD;
-      if (!hasVoice) {
+      const hasData = Boolean(segment && segment.blob && segment.blob.size >= MIN_BLOB_SIZE);
+      if (!hasData) {
         sess.silentStreak += 1;
-        const warning = sess.silentStreak >= SILENCE_WARNING_AFTER ? "\u8FDE\u7EED\u51E0\u6BB5\u6CA1\u6709\u68C0\u6D4B\u5230\u4EBA\u58F0\uFF1A\u8BF7\u786E\u8BA4\u89C6\u9891\u672A\u9759\u97F3\uFF0C\u5E76\u4E14\u6B63\u5728\u64AD\u653E\u5BF9\u767D\u6216\u65C1\u767D\u3002" : "";
-        reportStatus(sess, "listening", warning ? { error: warning } : {});
+        const warning = sess.silentStreak >= SILENCE_WARNING_AFTER ? NO_VOICE_WARNING : "";
+        reportStatus(sess, "listening", { error: warning });
         await new Promise((resolve) => setTimeout(resolve, 70));
         continue;
       }
-      sess.silentStreak = 0;
-      sess.queue.push(segment.blob);
+      sess.queue.push(segment);
       while (sess.queue.length > MAX_QUEUE) sess.queue.shift();
       pumpQueue(sess);
       await new Promise((resolve) => setTimeout(resolve, 70));
@@ -1162,8 +1185,8 @@ ${text}` : text;
     (async () => {
       try {
         while (sess.active && !sess.stopped && sess.queue.length) {
-          const blob = sess.queue.shift();
-          await processSegment(sess, blob);
+          const segment = sess.queue.shift();
+          await processSegment(sess, segment);
         }
       } catch (error) {
         if (!isAbortError(error) && sess.active) {
@@ -1240,21 +1263,47 @@ ${text}` : text;
       }
       samples = resampled;
     }
-    return new Blob([encodeWavMono16(samples, WAV_RATE)], { type: "audio/wav" });
+    let peak = 0;
+    for (let i = 0; i < samples.length; i += 1) {
+      const value = Math.abs(samples[i] || 0);
+      if (value > peak) peak = value;
+    }
+    const samplePeakDb = 20 * Math.log10(Math.max(peak, 1e-7));
+    return { wav: new Blob([encodeWavMono16(samples, WAV_RATE)], { type: "audio/wav" }), samplePeakDb };
   }
-  async function processSegment(sess, blob) {
+  function isEchoTranslation(original, translation, targetLang) {
+    const norm = (value) => String(value || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const source = norm(original);
+    const target = norm(translation);
+    if (!source || source !== target) return false;
+    return !isMostlyTargetScript(original, targetLang);
+  }
+  async function processSegment(sess, segment) {
+    const blob = segment && segment.blob ? segment.blob : segment;
+    const analyserPeakDb = segment && typeof segment.peakDb === "number" ? segment.peakDb : null;
     const seq = sess.seq += 1;
-    await reportStatus(sess, "processing");
     let upload = blob;
     let uploadName = `audio.${sess.ext}`;
+    let samplePeakDb = null;
     try {
-      const wav = await convertToWav16k(blob);
-      if (wav && wav.size > 44) {
-        upload = wav;
+      const decoded = await convertToWav16k(blob);
+      if (decoded && decoded.wav && decoded.wav.size > 44) {
+        upload = decoded.wav;
         uploadName = "audio.wav";
+        samplePeakDb = decoded.samplePeakDb;
       }
     } catch {
     }
+    if (!sess.active || sess.stopped || session !== sess) return;
+    const effectivePeak = samplePeakDb !== null ? samplePeakDb : analyserPeakDb !== null ? analyserPeakDb : 0;
+    if (effectivePeak <= VOICE_DB_THRESHOLD) {
+      sess.silentStreak += 1;
+      const warning = sess.silentStreak >= SILENCE_WARNING_AFTER ? NO_VOICE_WARNING : "";
+      await reportStatus(sess, "listening", { error: warning });
+      return;
+    }
+    sess.silentStreak = 0;
+    await reportStatus(sess, "processing");
     let original;
     try {
       original = await transcribeAudio(sess.settings, upload, {
@@ -1276,7 +1325,8 @@ ${text}` : text;
     let translation = original;
     let degraded = false;
     let fatalTranslateError = "";
-    if (!sameLanguage(sess.settings.sourceLang, sess.settings.targetLang)) {
+    const needTranslation = !sameLanguage(sess.settings.sourceLang, sess.settings.targetLang);
+    if (needTranslation) {
       try {
         const result = await translateTexts(sess.settings, [original], {
           domain: "live",
@@ -1292,6 +1342,10 @@ ${text}` : text;
         const detail = error && error.message || "\u672A\u77E5\u9519\u8BEF";
         if (error && error.fatal) fatalTranslateError = `\u5B57\u5E55\u7FFB\u8BD1\u5931\u8D25\uFF1A${detail}`;
         else console.warn("[\u8BD1\u5E55] \u5B9E\u65F6\u5B57\u5E55\u7FFB\u8BD1\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u5148\u663E\u793A\u539F\u6587\uFF1A", detail);
+      }
+      if (!degraded && isEchoTranslation(original, translation, sess.settings.targetLang)) {
+        degraded = true;
+        console.warn("[\u8BD1\u5E55] \u5B9E\u65F6\u5B57\u5E55\u8BD1\u6587\u4E0E\u539F\u6587\u76F8\u540C\uFF0C\u6309\u672A\u7FFB\u8BD1\u5904\u7406\uFF1A", original);
       }
     }
     if (!sess.active || sess.stopped || session !== sess) return;

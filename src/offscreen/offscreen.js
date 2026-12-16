@@ -1,4 +1,4 @@
-import { normalizeSettings, sameLanguage } from '../shared/config.js';
+import { isMostlyTargetScript, normalizeSettings, sameLanguage } from '../shared/config.js';
 import { isAbortError, transcribeAudio, translateTexts } from '../shared/ai.js';
 
 const CHUNK_MS = 3600;
@@ -7,6 +7,7 @@ const MIN_BLOB_SIZE = 1200;
 const MAX_QUEUE = 2;
 const MAX_CONSECUTIVE_ERRORS = 2;
 const SILENCE_WARNING_AFTER = 3;
+const NO_VOICE_WARNING = '连续几段没有检测到人声：请确认视频未静音，并且正在播放对白或旁白。';
 
 const MIME_CANDIDATES = [
   ['audio/webm;codecs=opus', 'webm'],
@@ -17,9 +18,14 @@ const MIME_CANDIDATES = [
 
 let session = null;
 
-function notifyBg(payload) {
+function notifyBg(payload, timeoutMs = 4000) {
   try {
-    return chrome.runtime.sendMessage(payload).catch(() => undefined);
+    const sent = chrome.runtime.sendMessage(payload).catch(() => undefined);
+    // Never let a stalled background response freeze the capture/recognition loop.
+    return Promise.race([
+      sent,
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
   } catch {
     return Promise.resolve(undefined);
   }
@@ -169,26 +175,20 @@ async function runLoop(sess) {
   while (session === sess && sess.active && !sess.stopped) {
     const segment = await captureSegment(sess, CHUNK_MS);
     if (session !== sess || !sess.active || sess.stopped) break;
-    const hasVoice =
-      segment &&
-      segment.blob &&
-      segment.blob.size >= MIN_BLOB_SIZE &&
-      segment.peakDb > VOICE_DB_THRESHOLD;
-
-    if (!hasVoice) {
+    const hasData = Boolean(segment && segment.blob && segment.blob.size >= MIN_BLOB_SIZE);
+    if (!hasData) {
       sess.silentStreak += 1;
-      const warning =
-        sess.silentStreak >= SILENCE_WARNING_AFTER
-          ? '连续几段没有检测到人声：请确认视频未静音，并且正在播放对白或旁白。'
-          : '';
-      reportStatus(sess, 'listening', warning ? { error: warning } : {});
+      const warning = sess.silentStreak >= SILENCE_WARNING_AFTER ? NO_VOICE_WARNING : '';
+      reportStatus(sess, 'listening', { error: warning });
       // Give the previous MediaRecorder a moment to fully release the stream before restarting.
       await new Promise((resolve) => setTimeout(resolve, 70));
       continue;
     }
 
-    sess.silentStreak = 0;
-    sess.queue.push(segment.blob);
+    // Voice presence is decided from the recorded audio itself inside processSegment: the
+    // AnalyserNode can report zeros when its AudioContext is throttled, which used to drop
+    // perfectly good speech as "no voice detected".
+    sess.queue.push(segment);
     while (sess.queue.length > MAX_QUEUE) sess.queue.shift();
     pumpQueue(sess);
     await new Promise((resolve) => setTimeout(resolve, 70));
@@ -201,8 +201,8 @@ function pumpQueue(sess) {
   (async () => {
     try {
       while (sess.active && !sess.stopped && sess.queue.length) {
-        const blob = sess.queue.shift();
-        await processSegment(sess, blob);
+        const segment = sess.queue.shift();
+        await processSegment(sess, segment);
       }
     } catch (error) {
       if (!isAbortError(error) && sess.active) {
@@ -255,7 +255,9 @@ function encodeWavMono16(samples, sampleRate) {
 /**
  * Decode the recorded webm/opus segment and re-encode it as 16 kHz mono 16-bit WAV.
  * Local STT servers (and most cloud providers) accept WAV directly without ffmpeg.
- * Returns null when decoding is unavailable so callers can fall back to the raw blob.
+ * Returns { wav, samplePeakDb } or null when decoding is unavailable so callers can fall
+ * back to the raw blob. samplePeakDb is measured from the actual recorded PCM and is used
+ * as the reliable voice-activity signal instead of the AnalyserNode.
  */
 async function convertToWav16k(blob) {
   const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -290,24 +292,53 @@ async function convertToWav16k(blob) {
     }
     samples = resampled;
   }
-  return new Blob([encodeWavMono16(samples, WAV_RATE)], { type: 'audio/wav' });
+  let peak = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const value = Math.abs(samples[i] || 0);
+    if (value > peak) peak = value;
+  }
+  const samplePeakDb = 20 * Math.log10(Math.max(peak, 1e-7));
+  return { wav: new Blob([encodeWavMono16(samples, WAV_RATE)], { type: 'audio/wav' }), samplePeakDb };
 }
 
-async function processSegment(sess, blob) {
+/** True when a translation is just the original text echoed back despite a different target language. */
+function isEchoTranslation(original, translation, targetLang) {
+  const norm = (value) => String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const source = norm(original);
+  const target = norm(translation);
+  if (!source || source !== target) return false;
+  return !isMostlyTargetScript(original, targetLang);
+}
+
+async function processSegment(sess, segment) {
+  const blob = segment && segment.blob ? segment.blob : segment;
+  const analyserPeakDb = segment && typeof segment.peakDb === 'number' ? segment.peakDb : null;
   const seq = (sess.seq += 1);
-  await reportStatus(sess, 'processing');
 
   let upload = blob;
   let uploadName = `audio.${sess.ext}`;
+  let samplePeakDb = null;
   try {
-    const wav = await convertToWav16k(blob);
-    if (wav && wav.size > 44) {
-      upload = wav;
+    const decoded = await convertToWav16k(blob);
+    if (decoded && decoded.wav && decoded.wav.size > 44) {
+      upload = decoded.wav;
       uploadName = 'audio.wav';
+      samplePeakDb = decoded.samplePeakDb;
     }
   } catch {
     // Fall back to the original webm/opus blob for providers that accept it.
   }
+  if (!sess.active || sess.stopped || session !== sess) return;
+
+  const effectivePeak = samplePeakDb !== null ? samplePeakDb : analyserPeakDb !== null ? analyserPeakDb : 0;
+  if (effectivePeak <= VOICE_DB_THRESHOLD) {
+    sess.silentStreak += 1;
+    const warning = sess.silentStreak >= SILENCE_WARNING_AFTER ? NO_VOICE_WARNING : '';
+    await reportStatus(sess, 'listening', { error: warning });
+    return;
+  }
+  sess.silentStreak = 0;
+  await reportStatus(sess, 'processing');
 
   let original;
   try {
@@ -333,7 +364,8 @@ async function processSegment(sess, blob) {
   let translation = original;
   let degraded = false;
   let fatalTranslateError = '';
-  if (!sameLanguage(sess.settings.sourceLang, sess.settings.targetLang)) {
+  const needTranslation = !sameLanguage(sess.settings.sourceLang, sess.settings.targetLang);
+  if (needTranslation) {
     try {
       const result = await translateTexts(sess.settings, [original], {
         domain: 'live',
@@ -351,6 +383,12 @@ async function processSegment(sess, blob) {
       const detail = (error && error.message) || '未知错误';
       if (error && error.fatal) fatalTranslateError = `字幕翻译失败：${detail}`;
       else console.warn('[译幕] 实时字幕翻译暂时不可用，先显示原文：', detail);
+    }
+    // Never silently present an untranslated echo as if it were a translation: surface it
+    // through the degraded path so the popup/overlay explains that only the original is shown.
+    if (!degraded && isEchoTranslation(original, translation, sess.settings.targetLang)) {
+      degraded = true;
+      console.warn('[译幕] 实时字幕译文与原文相同，按未翻译处理：', original);
     }
   }
 

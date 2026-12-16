@@ -138,7 +138,7 @@ async function injectHarness(context) {
                 model: 'sensevoice',
                 modelName: 'SenseVoiceSmall-int8',
                 name: 'yimu-local-stt',
-                version: '1.1.0',
+                version: '1.1.1',
                 baseUrl: 'http://127.0.0.1:8765/v1',
                 endpoint: 'http://127.0.0.1:8765/v1/audio/transcriptions',
                 provider: 'cpu',

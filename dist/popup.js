@@ -1063,6 +1063,9 @@ ${text}` : text;
     injectable: false,
     contentReady: false,
     contentError: "",
+    contentVersion: "",
+    manifestVersion: "",
+    contentStale: false,
     ensuring: null,
     view: "",
     videoMode: loadVideoMode(),
@@ -1157,6 +1160,7 @@ ${text}` : text;
         if (res && res.ok) {
           state.contentReady = true;
           state.contentError = "";
+          await refreshContentVersion();
           return true;
         }
         state.contentError = res && res.error || "\u5F53\u524D\u9875\u9762\u4E0D\u652F\u6301\u7FFB\u8BD1";
@@ -1169,6 +1173,44 @@ ${text}` : text;
       }
     })();
     return state.ensuring;
+  }
+  async function refreshContentVersion() {
+    if (!state.contentReady || state.tabId === null) {
+      state.contentStale = false;
+      renderUpdateBanner();
+      return;
+    }
+    let version = "";
+    try {
+      const ping = await chrome.tabs.sendMessage(state.tabId, { type: "PING" });
+      version = ping && ping.version ? String(ping.version) : "";
+    } catch {
+      version = "";
+    }
+    state.contentVersion = version;
+    let manifestVersion = "";
+    try {
+      manifestVersion = chrome.runtime.getManifest().version;
+    } catch {
+      manifestVersion = "";
+    }
+    state.manifestVersion = manifestVersion;
+    state.contentStale = Boolean(manifestVersion && version !== manifestVersion);
+    renderUpdateBanner();
+  }
+  function renderUpdateBanner() {
+    const banner = $("updateBanner");
+    if (!banner) return;
+    const stale = Boolean(state.contentStale && state.injectable && state.contentReady);
+    banner.hidden = !stale;
+    if (stale) {
+      const text = $("updateBannerText");
+      if (text) {
+        const current = state.manifestVersion || "\u6700\u65B0\u7248\u672C";
+        const pageVersion = state.contentVersion ? `v${state.contentVersion}` : "\u65E7\u7248\u672C";
+        text.textContent = `\u6269\u5C55\u5DF2\u66F4\u65B0\u5230 v${current}\uFF0C\u5F53\u524D\u9875\u9762\u4ECD\u8FD0\u884C${pageVersion}\u7684\u9875\u9762\u811A\u672C\uFF0C\u542C\u8BD1\u5B57\u5E55\u4E0E\u7FFB\u8BD1\u53EF\u80FD\u663E\u793A\u4E0D\u5168\u3002\u8BF7\u5237\u65B0\u9875\u9762\u540E\u518D\u4F7F\u7528\u3002`;
+      }
+    }
   }
   async function sendToTab(message) {
     if (state.tabId === null) return { ok: false, error: "\u6CA1\u6709\u53EF\u7528\u7684\u6807\u7B7E\u9875" };
@@ -1907,12 +1949,17 @@ ${text}` : text;
         const phase = state.live.phase || "";
         const error = state.live.error || "";
         const degraded = Boolean(state.live.degraded);
+        const updatedAt = Number(state.live.updatedAt) || 0;
+        const stale = updatedAt > 0 && count > 0 && Date.now() - updatedAt > 12e3;
         if (count > 0) title.textContent = `\u5B9E\u65F6\u542C\u8BD1\u4E2D \xB7 \u5DF2\u751F\u6210 ${count} \u6761`;
         else if (phase === "processing") title.textContent = "\u6B63\u5728\u8BC6\u522B\u8FD9\u4E00\u6BB5\u8BED\u97F3\u2026";
         else if (phase === "starting") title.textContent = "\u6B63\u5728\u5F00\u542F AI \u542C\u8BD1\u2026";
         else title.textContent = "\u6B63\u5728\u8046\u542C\u6807\u7B7E\u9875\u58F0\u97F3\u2026";
         if (error) {
           desc.textContent = error;
+          bar.classList.add("is-warn");
+        } else if (stale) {
+          desc.textContent = "\u5B57\u5E55\u5DF2\u8D85\u8FC7 12 \u79D2\u6CA1\u6709\u66F4\u65B0\uFF1A\u53EF\u70B9\u300C\u505C\u6B62 AI \u542C\u8BD1\u300D\u540E\u91CD\u65B0\u5F00\u542F\uFF0C\u6216\u5237\u65B0\u9875\u9762\u540E\u518D\u8BD5";
           bar.classList.add("is-warn");
         } else if (degraded && count > 0) {
           desc.textContent = "\u7FFB\u8BD1\u670D\u52A1\u6682\u65F6\u4E0D\u53EF\u7528\uFF0C\u6B63\u5728\u663E\u793A\u539F\u6587\uFF08\u6062\u590D\u540E\u81EA\u52A8\u7EE7\u7EED\u7FFB\u8BD1\uFF09";
@@ -2314,6 +2361,23 @@ ${text}` : text;
     });
     $("captionBtn").addEventListener("click", handleCaptionClick);
     $("gotoSttBtn").addEventListener("click", () => openSettings("stt"));
+    $("updateReloadBtn").addEventListener("click", async () => {
+      if (state.tabId === null) return;
+      try {
+        await chrome.tabs.reload(state.tabId);
+        showToast("\u5DF2\u5237\u65B0\u9875\u9762\uFF0C\u6B63\u5728\u91CD\u65B0\u8FDE\u63A5");
+      } catch {
+        showToast("\u5237\u65B0\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u5237\u65B0\u5F53\u524D\u9875\u9762");
+        return;
+      }
+      state.contentReady = false;
+      state.contentStale = false;
+      state.contentVersion = "";
+      renderUpdateBanner();
+      setTimeout(() => {
+        ensureContent(true).then(() => renderVideoChrome()).catch(() => void 0);
+      }, 900);
+    });
     $("useLocalSttBtn").addEventListener("click", () => {
       if (!(state.localStt && state.localStt.ok)) return;
       $("sttBaseUrl").value = LOCAL_STT.baseUrl;
@@ -2379,6 +2443,7 @@ ${text}` : text;
         if (localChanged) renderVideoChrome();
       }
       await refreshLiveState();
+      renderUpdateBanner();
       if (state.view === "video") {
         await refreshVideoState();
         renderVideoChrome();

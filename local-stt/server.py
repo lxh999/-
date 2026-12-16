@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -34,7 +35,7 @@ DEFAULT_MODEL_DIR = ROOT / "models" / "sense-voice"
 DEFAULT_TRANSLATE_DIR = ROOT / "models" / "nllb-200"
 DEFAULT_PORT = 8765
 SERVER_NAME = "yimu-local-stt"
-SERVER_VERSION = "1.1.0"
+SERVER_VERSION = "1.1.1"
 MAX_BODY_BYTES = 30 * 1024 * 1024
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_TRANSLATE_TEXTS = 64
@@ -797,13 +798,23 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    # On Windows SO_REUSEADDR lets a second process silently bind the same port next to a
+    # running server, splitting requests between two model instances. Only reuse on POSIX.
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, addr, handler, ctx: Recognizer, quiet: bool = False):
         super().__init__(addr, handler)
         self.ctx = ctx
         self.quiet = quiet
         self.started_at = time.time()
+
+    def server_bind(self):
+        if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            except OSError:
+                pass
+        super().server_bind()
 
 
 def main(argv=None):
@@ -855,7 +866,13 @@ def main(argv=None):
         translator.warmup()
     warm = time.time() - started
 
-    server = Server((args.host, args.port), Handler, ctx, quiet=args.quiet)
+    try:
+        server = Server((args.host, args.port), Handler, ctx, quiet=args.quiet)
+    except OSError as exc:
+        log(f"无法监听 {args.host}:{args.port}：{exc}")
+        log("本地服务可能已经在运行，无需重复启动。")
+        log("请直接使用已运行的窗口；如需重启，请先关闭旧的服务窗口后再运行 start.bat。")
+        return 3
     shown_host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
     base_url = f"http://{shown_host}:{args.port}/v1"
     log("译幕 · 本地语音识别与翻译服务已启动")

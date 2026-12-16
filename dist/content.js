@@ -2868,6 +2868,10 @@
     if (window.top !== window) return;
     if (window.__YIMU_CONTENT_LOADED__) return;
     window.__YIMU_CONTENT_LOADED__ = true;
+    try {
+      document.querySelectorAll("#yimu-root").forEach((old) => old.remove());
+    } catch {
+    }
     const host = document.createElement("div");
     host.id = "yimu-root";
     host.setAttribute("data-yimu-ui", "");
@@ -2990,7 +2994,7 @@
       }
     });
     const handlers = {
-      PING: async () => ({ ok: true }),
+      PING: async () => ({ ok: true, version: chrome.runtime.getManifest().version }),
       PAGE_TRANSLATE_START: async () => {
         await ready;
         if (streamTranslator.getState().active) {

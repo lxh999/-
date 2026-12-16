@@ -329,6 +329,36 @@ input:focus-visible {
   min-height: 0;
 }
 
+.update-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 18px 0;
+  padding: 7px 10px;
+  border: 1px solid rgba(217, 67, 26, 0.28);
+  border-radius: 11px;
+  background: #fbeadf;
+  color: #7d331e;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.update-banner[hidden] {
+  display: none;
+}
+
+.update-banner span {
+  flex: 1;
+  min-width: 0;
+}
+
+.update-banner .link-btn {
+  flex: none;
+  white-space: nowrap;
+}
+
 .view {
   position: absolute;
   inset: 0;
