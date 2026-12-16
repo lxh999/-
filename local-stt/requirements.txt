@@ -1,2 +1,5 @@
 sherpa-onnx>=2.0.3,<3
 numpy>=1.26
+ctranslate2>=4.5,<5
+sentencepiece>=0.2.0
+pyyaml>=5.3,<7

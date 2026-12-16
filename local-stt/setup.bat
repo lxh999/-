@@ -13,7 +13,7 @@ if not exist ".venv\Scripts\python.exe" (
   echo [1/3] Virtual environment already exists.
 )
 
-echo [2/3] Installing sherpa-onnx and numpy ...
+echo [2/3] Installing local AI packages ^(sherpa-onnx, ctranslate2, sentencepiece, numpy^) ...
 set "DEPS_OK="
 if exist "wheels\*.whl" (
   echo Trying bundled offline wheels in wheels\ ...
@@ -30,12 +30,12 @@ if not defined DEPS_OK (
   )
 )
 
-echo [3/3] Checking SenseVoice-Small int8 model ^(about 228 MB^) ...
+echo [3/3] Checking local models ^(speech ~228 MB + translation ~622 MB^) ...
 ".venv\Scripts\python.exe" download_model.py
 if errorlevel 1 goto :fail
 
 echo.
-echo Setup complete. Double-click start.bat to run the local speech recognition service.
+echo Setup complete. Double-click start.bat to run the local speech and translation service.
 pause
 exit /b 0
 

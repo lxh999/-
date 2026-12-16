@@ -8,5 +8,5 @@ if not exist ".venv\Scripts\python.exe" (
 )
 ".venv\Scripts\python.exe" server.py %*
 echo.
-echo Local speech recognition service stopped.
+echo Local speech and translation service stopped.
 pause

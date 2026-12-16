@@ -23,6 +23,8 @@ const zipPath = path.join(releaseDir, zipName);
 const topDir = 'yimu-ai-translator';
 const MODEL_REL = 'local-stt/models/sense-voice/model.int8.onnx';
 const MIN_MODEL_BYTES = 200 * 1024 * 1024;
+const TRANSLATE_MODEL_REL = 'local-stt/models/nllb-200/model.bin';
+const MIN_TRANSLATE_MODEL_BYTES = 550 * 1024 * 1024;
 
 const INCLUDE_ENTRIES = [
   'README.md',
@@ -111,6 +113,12 @@ function main() {
   if (modelBytes < MIN_MODEL_BYTES) {
     fail(`本地语音识别模型文件不完整（${MODEL_REL} 只有 ${(modelBytes / 1048576).toFixed(1)} MB），请先运行 local-stt/setup.bat 或 download_model.py 补齐`);
   }
+  const translateModelPath = path.join(root, TRANSLATE_MODEL_REL);
+  if (!fs.existsSync(translateModelPath)) fail(`缺少本地翻译模型：${TRANSLATE_MODEL_REL}`);
+  const translateModelBytes = fs.statSync(translateModelPath).size;
+  if (translateModelBytes < MIN_TRANSLATE_MODEL_BYTES) {
+    fail(`本地翻译模型文件不完整（${TRANSLATE_MODEL_REL} 只有 ${(translateModelBytes / 1048576).toFixed(1)} MB），请先运行 local-stt/setup.bat 或 download_model.py 补齐`);
+  }
 
   const files = collectFiles();
   const totalRaw = files.reduce((sum, rel) => sum + fs.statSync(path.join(root, rel)).size, 0);
@@ -190,7 +198,7 @@ function main() {
     console.log('');
     console.log(`已生成 release/${zipName}`);
     console.log(`  ${files.length} 个文件，原始 ${(totalRaw / 1048576).toFixed(1)} MB → 压缩后 ${(written / 1048576).toFixed(1)} MB（${seconds}s，${chunkCount} 个输出块）`);
-    console.log('  包含：扩展 dist/ 与 release/' + extZipName + '、本地语音识别（模型 + 离线安装包）、源码、测试、文档');
+    console.log('  包含：扩展 dist/ 与 release/' + extZipName + '、本地语音识别 + 本地翻译（两个模型 + 离线安装包）、源码、测试、文档');
     console.log('  未包含：node_modules/、local-stt/.venv/、.workbuddy/、tests/tmp/（README.md 与 START-HERE.md 有说明）');
   } catch (error) {
     try {

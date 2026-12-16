@@ -41,6 +41,13 @@
     model: "sensevoice",
     label: "\u672C\u5730\u6A21\u578B\uFF08SenseVoice\uFF09"
   });
+  var LOCAL_TRANSLATE = Object.freeze({
+    endpoint: "http://127.0.0.1:8765/v1/translate",
+    healthUrl: "http://127.0.0.1:8765/health",
+    model: "nllb",
+    modelName: "NLLB-200",
+    label: "\u672C\u673A\u7FFB\u8BD1\u6A21\u578B\uFF08NLLB-200\uFF09"
+  });
   var PROVIDERS = Object.freeze([
     {
       id: "openai",
@@ -774,6 +781,126 @@ ${text}` : text;
     }
     return joinFreeTranslations(translatedChunks, chunks, settings.targetLang);
   }
+  var LOCAL_TRANSLATE_TIMEOUT_MS = 2e4;
+  var LOCAL_TRANSLATE_COOLDOWN_MS = 4e3;
+  var LOCAL_TRANSLATE_OLD_COOLDOWN_MS = 15e3;
+  var LOCAL_TRANSLATE_BATCH_ITEMS = 40;
+  var LOCAL_TRANSLATE_BATCH_CHARS = 3600;
+  var localTranslateState = { downUntil: 0, lastError: null };
+  function failLocalTranslate(error) {
+    const status = error && error.status;
+    let cooldownMs = LOCAL_TRANSLATE_COOLDOWN_MS;
+    let friendly;
+    if (status === 404) {
+      cooldownMs = LOCAL_TRANSLATE_OLD_COOLDOWN_MS;
+      friendly = new AiError("\u672C\u673A\u7FFB\u8BD1\u670D\u52A1\u7248\u672C\u8FC7\u65E7\uFF08\u7F3A\u5C11 /v1/translate\uFF09\uFF0C\u8BF7\u91CD\u542F local-stt\uFF08\u5173\u95ED\u539F\u7A97\u53E3\u540E\u91CD\u65B0\u8FD0\u884C start.bat\uFF09", {
+        status: 404,
+        code: "local_old",
+        fatal: false
+      });
+    } else if (status === 503) {
+      friendly = new AiError("\u672C\u673A\u7FFB\u8BD1\u6A21\u578B\u672A\u52A0\u8F7D\uFF0C\u8BF7\u91CD\u542F local-stt\uFF08start.bat\uFF09\u6216\u68C0\u67E5\u7FFB\u8BD1\u6A21\u578B\u6587\u4EF6", {
+        status: 503,
+        code: "local_unavailable",
+        fatal: false
+      });
+    } else if (error && (error.code === "network" || error.code === "timeout")) {
+      friendly = new AiError("\u672C\u673A\u7FFB\u8BD1\u670D\u52A1\u672A\u542F\u52A8\u6216\u65E0\u6CD5\u8FDE\u63A5\uFF08\u8BF7\u53CC\u51FB local-stt/start.bat \u542F\u52A8\uFF09", {
+        status: 0,
+        code: "local_unavailable",
+        fatal: false
+      });
+    } else {
+      friendly = new AiError(`\u672C\u673A\u7FFB\u8BD1\u5931\u8D25\uFF1A${error && error.message || "\u672A\u77E5\u9519\u8BEF"}`, {
+        status: status || 0,
+        code: "local_translate",
+        fatal: false
+      });
+    }
+    localTranslateState.downUntil = Date.now() + cooldownMs;
+    localTranslateState.lastError = friendly;
+    return friendly;
+  }
+  async function translateTextsWithLocal(s, strings, options = {}) {
+    if (localTranslateState.downUntil > Date.now()) {
+      throw localTranslateState.lastError || new AiError("\u672C\u673A\u7FFB\u8BD1\u670D\u52A1\u6682\u4E0D\u53EF\u7528", { code: "local_unavailable", fatal: false });
+    }
+    const perString = strings.map((text) => text.trim() ? chunkForFree(text) : []);
+    const flatTexts = [];
+    perString.forEach((chunks) => chunks.forEach((chunk) => flatTexts.push(chunk.text)));
+    if (!flatTexts.length) return strings.map(() => "");
+    const translatedFlat = new Array(flatTexts.length).fill("");
+    let cursor = 0;
+    try {
+      while (cursor < flatTexts.length) {
+        const batchIndexes = [];
+        let chars = 0;
+        while (cursor < flatTexts.length && batchIndexes.length < LOCAL_TRANSLATE_BATCH_ITEMS) {
+          const length = flatTexts[cursor].length;
+          if (batchIndexes.length && chars + length > LOCAL_TRANSLATE_BATCH_CHARS) break;
+          batchIndexes.push(cursor);
+          chars += length;
+          cursor += 1;
+        }
+        const batchTexts = batchIndexes.map((index) => flatTexts[index]);
+        let data;
+        try {
+          const response = await request(
+            LOCAL_TRANSLATE.endpoint,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                texts: batchTexts,
+                source: s.sourceLang === "auto" ? "auto" : s.sourceLang,
+                target: s.targetLang
+              })
+            },
+            { timeoutMs: LOCAL_TRANSLATE_TIMEOUT_MS, signal: options.signal, who: "\u672C\u673A\u7FFB\u8BD1\u670D\u52A1" }
+          );
+          data = response.data;
+        } catch (error) {
+          if (isAbortError(error)) throw error;
+          throw failLocalTranslate(error);
+        }
+        const translations = data && Array.isArray(data.translations) ? data.translations : null;
+        if (!translations || translations.length !== batchTexts.length) {
+          throw failLocalTranslate(new AiError("\u672C\u673A\u7FFB\u8BD1\u670D\u52A1\u8FD4\u56DE\u683C\u5F0F\u6709\u8BEF", { status: 502, code: "local_bad_response" }));
+        }
+        batchIndexes.forEach((flatIndex, position) => {
+          const value = translations[position];
+          translatedFlat[flatIndex] = typeof value === "string" ? value : "";
+        });
+      }
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      if (error && error.code && String(error.code).startsWith("local_")) throw error;
+      throw failLocalTranslate(error);
+    }
+    localTranslateState.downUntil = 0;
+    localTranslateState.lastError = null;
+    const outputs = [];
+    let flatPos = 0;
+    perString.forEach((chunks) => {
+      if (!chunks.length) {
+        outputs.push("");
+        return;
+      }
+      const translatedChunks = translatedFlat.slice(flatPos, flatPos + chunks.length);
+      flatPos += chunks.length;
+      outputs.push(joinFreeTranslations(translatedChunks, chunks, s.targetLang));
+    });
+    return outputs;
+  }
+  function combineLocalCloudError(localError, cloudError) {
+    const base = cloudError && cloudError.message || "\u7FFB\u8BD1\u670D\u52A1\u6682\u4E0D\u53EF\u7528";
+    const local = localError && localError.message || "";
+    return new AiError(`${base}\uFF1B${local}\uFF08\u8FD0\u884C local-stt/start.bat \u53EF\u542F\u7528\u672C\u673A\u7FFB\u8BD1\uFF0C\u4E0D\u518D\u53D7\u989D\u5EA6\u9650\u5236\uFF09`, {
+      status: cloudError && cloudError.status || 0,
+      code: cloudError && cloudError.code || "free_or_local",
+      fatal: false
+    });
+  }
   async function translateTexts(settings, texts, options = {}) {
     if (!Array.isArray(texts)) throw new AiError("\u7FFB\u8BD1\u5185\u5BB9\u683C\u5F0F\u6709\u8BEF", { code: "bad_input" });
     if (!texts.length) return [];
@@ -785,22 +912,36 @@ ${text}` : text;
       signal: options.signal,
       concurrency: options.concurrency
     };
-    let raw;
-    if (s.engine === "ai") {
-      raw = await translateWithAI(s, strings, optionsSafe);
-    } else {
-      raw = await mapLimit(
-        strings,
-        optionsSafe.concurrency || 3,
-        (text) => text.trim() ? translateWithFree(s, text, optionsSafe) : ""
-      );
-    }
-    return raw.map((translated, index) => {
+    const finalize = (values) => values.map((translated, index) => {
       const value = typeof translated === "string" ? translated.trim() : "";
       if (value) return value;
       if (optionsSafe.domain === "live") return "";
       return strings[index];
     });
+    if (s.engine === "ai") {
+      const raw2 = await translateWithAI(s, strings, optionsSafe);
+      return finalize(raw2);
+    }
+    let localError = null;
+    try {
+      const localResult = await translateTextsWithLocal(s, strings, optionsSafe);
+      return finalize(localResult);
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      localError = error;
+    }
+    let raw;
+    try {
+      raw = await mapLimit(
+        strings,
+        optionsSafe.concurrency || 3,
+        (text) => text.trim() ? translateWithFree(s, text, optionsSafe) : ""
+      );
+    } catch (error) {
+      if (isAbortError(error)) throw error;
+      throw combineLocalCloudError(localError, error);
+    }
+    return finalize(raw);
   }
   async function testConnection(settings, options = {}) {
     const s = normalizeSettings(settings);
@@ -1160,7 +1301,7 @@ ${text}` : text;
     const ai = state.settings.engine === "ai";
     pill.dataset.engine = ai ? "ai" : "free";
     $("enginePillText").textContent = ai ? "AI \u5F15\u64CE" : "\u6781\u901F\u5F15\u64CE";
-    pill.title = ai ? `\u5F53\u524D\uFF1AAI \u5927\u6A21\u578B${state.settings.chatModel ? `\uFF08${state.settings.chatModel}\uFF09` : ""} \xB7 \u70B9\u51FB\u66F4\u6362` : "\u5F53\u524D\uFF1A\u6781\u901F\u7FFB\u8BD1\uFF08\u514D\u8D39\uFF0C\u81EA\u52A8\u56DE\u9000 MyMemory / Google \u516C\u5171\u63A5\u53E3\uFF1BAI \u542C\u8BD1\u9700\u53E6\u914D\u8BED\u97F3\u8BC6\u522B\uFF09\xB7 \u70B9\u51FB\u66F4\u6362";
+    pill.title = ai ? `\u5F53\u524D\uFF1AAI \u5927\u6A21\u578B${state.settings.chatModel ? `\uFF08${state.settings.chatModel}\uFF09` : ""} \xB7 \u70B9\u51FB\u66F4\u6362` : "\u5F53\u524D\uFF1A\u6781\u901F\u7FFB\u8BD1\uFF08\u672C\u673A\u6A21\u578B\u4F18\u5148\u3001\u96F6\u989D\u5EA6\uFF1B\u672C\u673A\u672A\u542F\u52A8\u65F6\u81EA\u52A8\u56DE\u9000 MyMemory / Google \u516C\u5171\u63A5\u53E3\uFF1BAI \u542C\u8BD1\u9700\u53E6\u914D\u8BED\u97F3\u8BC6\u522B\uFF09\xB7 \u70B9\u51FB\u66F4\u6362";
   }
   function fillLanguageSelects() {
     const sourceSel = $("sourceLang");
@@ -1993,20 +2134,37 @@ ${text}` : text;
       const name = local.modelName || "SenseVoice";
       text.textContent = `\u5DF2\u68C0\u6D4B\u5230\u672C\u5730\u8BED\u97F3\u8BC6\u522B\uFF1A${name}\uFF08127.0.0.1\uFF0C\u65E0\u9700 Key\uFF09\u3002AI \u542C\u8BD1\u4F1A\u81EA\u52A8\u4F7F\u7528\u672C\u5730\u6A21\u578B\u3002`;
     } else if (local.checked) {
-      text.textContent = "\u672A\u68C0\u6D4B\u5230\u672C\u5730\u8BED\u97F3\u8BC6\u522B\u670D\u52A1\uFF08\u53EF\u9009\uFF09\uFF1A\u8FD0\u884C local-stt/start.bat \u540E\uFF0CAI \u542C\u8BD1\u53EF\u514D Key \u79BB\u7EBF\u8F6C\u5199\u3002";
+      text.textContent = "\u672A\u68C0\u6D4B\u5230\u672C\u5730\u670D\u52A1\uFF08\u53EF\u9009\uFF09\uFF1A\u8FD0\u884C local-stt/start.bat \u540E\uFF0CAI \u542C\u8BD1\u53EF\u514D Key \u79BB\u7EBF\u8F6C\u5199\u3002";
     } else {
-      text.textContent = "\u6B63\u5728\u68C0\u6D4B\u672C\u5730\u8BED\u97F3\u8BC6\u522B\u670D\u52A1\u2026";
+      text.textContent = "\u6B63\u5728\u68C0\u6D4B\u672C\u5730\u670D\u52A1\u2026";
     }
     const useBtn = $("useLocalSttBtn");
     if (useBtn) useBtn.hidden = !local.ok;
+    const trRow = $("localTranslateRow");
+    const trText = $("localTranslateText");
+    if (trRow && trText) {
+      const ready = Boolean(local.ok && local.translate);
+      trRow.classList.toggle("is-ok", ready);
+      trRow.classList.toggle("is-warn", Boolean(local.ok && !local.translate));
+      if (ready) {
+        const model = local.translateModelName ? local.translateModelName.replace(/-int8$/i, "") : "NLLB-200";
+        trText.textContent = `\u672C\u673A\u7FFB\u8BD1\u5DF2\u5C31\u7EEA\uFF1A${model}\uFF08127.0.0.1\uFF09\xB7 \u6781\u901F\u7FFB\u8BD1\u4F18\u5148\u4F7F\u7528\u672C\u673A\u6A21\u578B\uFF0C\u4E0D\u6D88\u8017\u4E91\u7AEF\u989D\u5EA6\u3002`;
+      } else if (local.ok && !local.translate) {
+        trText.textContent = "\u672C\u5730\u670D\u52A1\u7248\u672C\u8F83\u65E7\uFF08\u672A\u52A0\u8F7D\u7FFB\u8BD1\u6A21\u578B\uFF09\uFF1A\u8BF7\u5173\u95ED\u540E\u91CD\u65B0\u8FD0\u884C local-stt/start.bat\uFF0C\u7FFB\u8BD1\u5373\u53EF\u6539\u8D70\u672C\u673A\u3002";
+      } else if (local.checked) {
+        trText.textContent = "\u672A\u68C0\u6D4B\u5230\u672C\u673A\u7FFB\u8BD1\u670D\u52A1\uFF1A\u8FD0\u884C local-stt/start.bat \u540E\uFF0C\u7FFB\u8BD1\u4E0E\u542C\u8BD1\u90FD\u8D70\u672C\u673A\uFF0C\u79BB\u7EBF\u4E14\u4E0D\u9650\u989D\u5EA6\u3002";
+      } else {
+        trText.textContent = "\u6B63\u5728\u68C0\u6D4B\u672C\u673A\u7FFB\u8BD1\u670D\u52A1\u2026";
+      }
+    }
   }
   async function refreshLocalStt(force = false) {
     state.localSttCheckedAt = Date.now();
     const res = await sendBg({ type: "DETECT_LOCAL_STT", force: Boolean(force) });
-    const raw = res && res.ok && res.local ? res.local : { ok: false, error: "\u672A\u68C0\u6D4B\u5230\u672C\u5730\u8BED\u97F3\u8BC6\u522B\u670D\u52A1" };
+    const raw = res && res.ok && res.local ? res.local : { ok: false, error: "\u672A\u68C0\u6D4B\u5230\u672C\u5730\u670D\u52A1" };
     const next = { ...raw, checked: true };
     const prev = state.localStt || {};
-    const changed = Boolean(prev.ok) !== Boolean(next.ok) || (prev.modelName || "") !== (next.modelName || "");
+    const changed = Boolean(prev.ok) !== Boolean(next.ok) || (prev.modelName || "") !== (next.modelName || "") || Boolean(prev.translate) !== Boolean(next.translate);
     state.localStt = next;
     updateLocalSttUi();
     if (state.formInitialized) renderSttStatus();
@@ -2107,7 +2265,7 @@ ${text}` : text;
     setTestResult(
       "ok",
       "\u8BBE\u7F6E\u5DF2\u4FDD\u5B58",
-      state.settings.engine === "ai" ? `\u5F53\u524D\u5F15\u64CE\uFF1AAI \u5927\u6A21\u578B \xB7 ${state.settings.chatModel}` : "\u5F53\u524D\u5F15\u64CE\uFF1A\u6781\u901F\u7FFB\u8BD1 \xB7 \u65E0\u9700\u5BC6\u94A5"
+      state.settings.engine === "ai" ? `\u5F53\u524D\u5F15\u64CE\uFF1AAI \u5927\u6A21\u578B \xB7 ${state.settings.chatModel}` : "\u5F53\u524D\u5F15\u64CE\uFF1A\u6781\u901F\u7FFB\u8BD1 \xB7 \u672C\u673A\u4F18\u5148\uFF0C\u65E0\u9700\u5BC6\u94A5"
     );
     showToast("\u8BBE\u7F6E\u5DF2\u4FDD\u5B58");
   }

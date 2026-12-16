@@ -138,10 +138,13 @@ async function injectHarness(context) {
                 model: 'sensevoice',
                 modelName: 'SenseVoiceSmall-int8',
                 name: 'yimu-local-stt',
-                version: '1.0.0',
+                version: '1.1.0',
                 baseUrl: 'http://127.0.0.1:8765/v1',
                 endpoint: 'http://127.0.0.1:8765/v1/audio/transcriptions',
                 provider: 'cpu',
+                translate: true,
+                translateModel: 'nllb',
+                translateModelName: 'NLLB-200-distilled-600M-int8',
               }
             : { ok: false, error: '未检测到本地语音识别服务' };
           const patchedSend = (message, callback) => {
@@ -1468,6 +1471,9 @@ try {
     await sleep(500);
     assert.equal(await popup.locator('#localSttRow').evaluate((el) => el.classList.contains('is-ok')), true);
     assert.match(await popup.locator('#localSttText').innerText(), /已检测到本地语音识别/);
+    assert.equal(await popup.locator('#localTranslateRow').evaluate((el) => el.classList.contains('is-ok')), true);
+    assert.match(await popup.locator('#localTranslateText').innerText(), /本机翻译已就绪/);
+    assert.match(await popup.locator('#localTranslateText').innerText(), /NLLB-200/);
     assert.match(await popup.locator('#sttStatus').innerText(), /本地模型已就绪/);
     assert.equal(await popup.locator('#useLocalSttBtn').isVisible(), true);
     await popup.locator('#useLocalSttBtn').click();

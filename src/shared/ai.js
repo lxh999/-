@@ -1,5 +1,6 @@
 import {
   FREE_LANG_MAP,
+  LOCAL_TRANSLATE,
   getAiConfig,
   getSttConfig,
   languageLabel,
@@ -673,6 +674,151 @@ async function translateWithFree(settings, text, options = {}) {
   return joinFreeTranslations(translatedChunks, chunks, settings.targetLang);
 }
 
+/* -------------------------------------------------------------------------- */
+/*  Local offline translation (NLLB-200 via local-stt /v1/translate)           */
+/*  免费引擎优先走本机，不消耗任何云端额度；本机不可用时才回退 MyMemory/Google        */
+/* -------------------------------------------------------------------------- */
+
+const LOCAL_TRANSLATE_TIMEOUT_MS = 20000;
+const LOCAL_TRANSLATE_COOLDOWN_MS = 4000;
+const LOCAL_TRANSLATE_OLD_COOLDOWN_MS = 15000;
+const LOCAL_TRANSLATE_BATCH_ITEMS = 40;
+const LOCAL_TRANSLATE_BATCH_CHARS = 3600;
+
+const localTranslateState = { downUntil: 0, lastError: null };
+
+function resetLocalTranslateState() {
+  localTranslateState.downUntil = 0;
+  localTranslateState.lastError = null;
+}
+
+function failLocalTranslate(error) {
+  const status = error && error.status;
+  let cooldownMs = LOCAL_TRANSLATE_COOLDOWN_MS;
+  let friendly;
+  if (status === 404) {
+    cooldownMs = LOCAL_TRANSLATE_OLD_COOLDOWN_MS;
+    friendly = new AiError('本机翻译服务版本过旧（缺少 /v1/translate），请重启 local-stt（关闭原窗口后重新运行 start.bat）', {
+      status: 404,
+      code: 'local_old',
+      fatal: false,
+    });
+  } else if (status === 503) {
+    friendly = new AiError('本机翻译模型未加载，请重启 local-stt（start.bat）或检查翻译模型文件', {
+      status: 503,
+      code: 'local_unavailable',
+      fatal: false,
+    });
+  } else if (error && (error.code === 'network' || error.code === 'timeout')) {
+    friendly = new AiError('本机翻译服务未启动或无法连接（请双击 local-stt/start.bat 启动）', {
+      status: 0,
+      code: 'local_unavailable',
+      fatal: false,
+    });
+  } else {
+    friendly = new AiError(`本机翻译失败：${(error && error.message) || '未知错误'}`, {
+      status: status || 0,
+      code: 'local_translate',
+      fatal: false,
+    });
+  }
+  localTranslateState.downUntil = Date.now() + cooldownMs;
+  localTranslateState.lastError = friendly;
+  return friendly;
+}
+
+/**
+ * Translate the whole batch with the local NLLB service.
+ * Long texts are split into chunks (same chunkForFree rules as the cloud path)
+ * and sent together so a page / chat burst only costs one or two localhost calls.
+ */
+async function translateTextsWithLocal(s, strings, options = {}) {
+  if (localTranslateState.downUntil > Date.now()) {
+    throw (
+      localTranslateState.lastError ||
+      new AiError('本机翻译服务暂不可用', { code: 'local_unavailable', fatal: false })
+    );
+  }
+  const perString = strings.map((text) => (text.trim() ? chunkForFree(text) : []));
+  const flatTexts = [];
+  perString.forEach((chunks) => chunks.forEach((chunk) => flatTexts.push(chunk.text)));
+  if (!flatTexts.length) return strings.map(() => '');
+
+  const translatedFlat = new Array(flatTexts.length).fill('');
+  let cursor = 0;
+  try {
+    while (cursor < flatTexts.length) {
+      const batchIndexes = [];
+      let chars = 0;
+      while (cursor < flatTexts.length && batchIndexes.length < LOCAL_TRANSLATE_BATCH_ITEMS) {
+        const length = flatTexts[cursor].length;
+        if (batchIndexes.length && chars + length > LOCAL_TRANSLATE_BATCH_CHARS) break;
+        batchIndexes.push(cursor);
+        chars += length;
+        cursor += 1;
+      }
+      const batchTexts = batchIndexes.map((index) => flatTexts[index]);
+      let data;
+      try {
+        const response = await request(
+          LOCAL_TRANSLATE.endpoint,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              texts: batchTexts,
+              source: s.sourceLang === 'auto' ? 'auto' : s.sourceLang,
+              target: s.targetLang,
+            }),
+          },
+          { timeoutMs: LOCAL_TRANSLATE_TIMEOUT_MS, signal: options.signal, who: '本机翻译服务' },
+        );
+        data = response.data;
+      } catch (error) {
+        if (isAbortError(error)) throw error;
+        throw failLocalTranslate(error);
+      }
+      const translations = data && Array.isArray(data.translations) ? data.translations : null;
+      if (!translations || translations.length !== batchTexts.length) {
+        throw failLocalTranslate(new AiError('本机翻译服务返回格式有误', { status: 502, code: 'local_bad_response' }));
+      }
+      batchIndexes.forEach((flatIndex, position) => {
+        const value = translations[position];
+        translatedFlat[flatIndex] = typeof value === 'string' ? value : '';
+      });
+    }
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    if (error && error.code && String(error.code).startsWith('local_')) throw error;
+    throw failLocalTranslate(error);
+  }
+  localTranslateState.downUntil = 0;
+  localTranslateState.lastError = null;
+
+  const outputs = [];
+  let flatPos = 0;
+  perString.forEach((chunks) => {
+    if (!chunks.length) {
+      outputs.push('');
+      return;
+    }
+    const translatedChunks = translatedFlat.slice(flatPos, flatPos + chunks.length);
+    flatPos += chunks.length;
+    outputs.push(joinFreeTranslations(translatedChunks, chunks, s.targetLang));
+  });
+  return outputs;
+}
+
+function combineLocalCloudError(localError, cloudError) {
+  const base = (cloudError && cloudError.message) || '翻译服务暂不可用';
+  const local = (localError && localError.message) || '';
+  return new AiError(`${base}；${local}（运行 local-stt/start.bat 可启用本机翻译，不再受额度限制）`, {
+    status: (cloudError && cloudError.status) || 0,
+    code: (cloudError && cloudError.code) || 'free_or_local',
+    fatal: false,
+  });
+}
+
 /**
  * Translate an array of strings using the configured engine.
  * Returns an array of the same length and order.
@@ -689,21 +835,39 @@ export async function translateTexts(settings, texts, options = {}) {
     concurrency: options.concurrency,
   };
 
-  let raw;
+  const finalize = (values) =>
+    values.map((translated, index) => {
+      const value = typeof translated === 'string' ? translated.trim() : '';
+      if (value) return value;
+      if (optionsSafe.domain === 'live') return '';
+      return strings[index];
+    });
+
   if (s.engine === 'ai') {
-    raw = await translateWithAI(s, strings, optionsSafe);
-  } else {
+    const raw = await translateWithAI(s, strings, optionsSafe);
+    return finalize(raw);
+  }
+
+  // 免费引擎：本机翻译优先（零额度、离线）；本机不可用时回退 MyMemory / Google 公共接口。
+  let localError = null;
+  try {
+    const localResult = await translateTextsWithLocal(s, strings, optionsSafe);
+    return finalize(localResult);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    localError = error;
+  }
+
+  let raw;
+  try {
     raw = await mapLimit(strings, optionsSafe.concurrency || 3, (text) =>
       text.trim() ? translateWithFree(s, text, optionsSafe) : '',
     );
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    throw combineLocalCloudError(localError, error);
   }
-
-  return raw.map((translated, index) => {
-    const value = typeof translated === 'string' ? translated.trim() : '';
-    if (value) return value;
-    if (optionsSafe.domain === 'live') return '';
-    return strings[index];
-  });
+  return finalize(raw);
 }
 
 /** Shorten a source string for prompt context. */
@@ -802,4 +966,7 @@ export const __internals = {
   translateWithFree,
   joinFreeTranslations,
   resetFreeProviderHealth,
+  translateTextsWithLocal,
+  resetLocalTranslateState,
+  localTranslateState,
 };

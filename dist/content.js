@@ -44,6 +44,13 @@
     model: "sensevoice",
     label: "\u672C\u5730\u6A21\u578B\uFF08SenseVoice\uFF09"
   });
+  var LOCAL_TRANSLATE = Object.freeze({
+    endpoint: "http://127.0.0.1:8765/v1/translate",
+    healthUrl: "http://127.0.0.1:8765/health",
+    model: "nllb",
+    modelName: "NLLB-200",
+    label: "\u672C\u673A\u7FFB\u8BD1\u6A21\u578B\uFF08NLLB-200\uFF09"
+  });
   var PROVIDERS = Object.freeze([
     {
       id: "openai",

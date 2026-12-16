@@ -14,5 +14,7 @@ release/yimu-ai-translator-v*/
 release/*.zip
 local-stt/models/sense-voice/model.int8.onnx
 local-stt/models/sense-voice/*.part
+local-stt/models/nllb-200/model.bin
+local-stt/models/nllb-200/*.part
 local-stt/wheels/
 *.part

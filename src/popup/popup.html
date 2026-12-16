@@ -292,7 +292,7 @@
           <div class="page-head">
             <p class="eyebrow">SETTINGS · ENGINE</p>
             <h1>选择你的翻译引擎</h1>
-            <p class="page-sub">极速引擎开箱即用；AI 大模型译文更自然，也更懂上下文；AI 听译需另配语音识别。</p>
+            <p class="page-sub">极速引擎本机优先、无需密钥（本机服务未启动时回退公共免费接口）；AI 大模型译文更自然，也更懂上下文；AI 听译需语音识别（可用随附的本地模型）。</p>
           </div>
 
           <div class="engine-grid">
@@ -300,7 +300,7 @@
               <span class="engine-icon"><svg class="ic" aria-hidden="true"><use href="#i-bolt" /></svg></span>
               <span class="engine-copy">
                 <strong>极速翻译</strong>
-                <small>免费 · 无需密钥</small>
+                <small>本机优先 · 无需密钥</small>
               </span>
               <span class="engine-check" aria-hidden="true"><svg class="ic ic-xs"><use href="#i-check" /></svg></span>
             </button>
@@ -315,8 +315,13 @@
           </div>
 
           <div class="note-card" id="freeNote">
-            <strong>零配置，即刻可用（文本 · 划词 · 整页 · 字幕翻译）</strong>
-            <p>极速翻译自动在 MyMemory 与 Google 公共翻译接口之间回退，适合短句、日常网页和视频自带字幕的翻译；它不包含语音识别，AI 听译需配置下方的 Speech-to-Text 服务。公共接口有每日免费额度，额度用完时听译会先显示原文并自动重试；长文或高质量需求建议切换到 AI 大模型。</p>
+            <strong>本机优先 · 零额度 · 无需密钥</strong>
+            <p>启动项目自带的 local-stt 后，极速翻译会<b>优先使用本机离线模型</b>（NLLB-200）翻译文本、字幕、实时跟译与听译，所有内容只在本机处理，不消耗任何云端额度；只有本机服务未启动时，才回退到 MyMemory / Google 公共接口（有每日额度限制）。极速翻译不包含语音识别，AI 听译还需要本机语音识别（已随 local-stt 提供）或下方配置的 Speech-to-Text。</p>
+          </div>
+
+          <div class="local-stt" id="localTranslateRow">
+            <span class="local-stt-dot" aria-hidden="true"></span>
+            <span class="local-stt-text" id="localTranslateText">正在检测本机翻译服务…</span>
           </div>
 
           <div class="form-card" id="aiPanel" hidden>

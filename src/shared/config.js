@@ -49,6 +49,15 @@ export const LOCAL_STT = Object.freeze({
   label: '本地模型（SenseVoice）',
 });
 
+/** Local offline translation served by the same companion process (NLLB-200 on CTranslate2). */
+export const LOCAL_TRANSLATE = Object.freeze({
+  endpoint: 'http://127.0.0.1:8765/v1/translate',
+  healthUrl: 'http://127.0.0.1:8765/health',
+  model: 'nllb',
+  modelName: 'NLLB-200',
+  label: '本机翻译模型（NLLB-200）',
+});
+
 export const PROVIDERS = Object.freeze([
   {
     id: 'openai',

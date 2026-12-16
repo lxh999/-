@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""译幕 YIMU · 本地语音识别服务（SenseVoice-Small ONNX / sherpa-onnx）
+"""译幕 YIMU · 本地语音识别 + 本地翻译服务（SenseVoice-Small ONNX + NLLB-200 CT2）
 
-把本地语音转文字包装成 OpenAI 兼容接口，供「译幕」浏览器扩展的 AI 听译直接调用：
+所有能力都只监听 127.0.0.1，音频与文本都不离开本机：
     GET  /health                         健康检查（扩展用它做本地模型自动发现）
     GET  /v1/models                      OpenAI 风格的模型列表
     POST /v1/audio/transcriptions        上传音频（multipart 的 file 字段，或直接发 WAV 二进制）
                                          → {"text": "..."}
+    POST /v1/translate                   本地离线翻译（NLLB-200-distilled-600M int8 / CTranslate2）
+                                         请求 JSON：{"texts": ["..."], "source": "auto", "target": "zh-CN"}
+                                         响应 JSON：{"translations": ["..."], "source": "en", "target": "zh-CN"}
 
-音频默认只监听 127.0.0.1，数据不出本机。翻译仍由扩展当前的翻译引擎完成（免费 MyMemory 或 AI 大模型）。
+语音识别默认使用 SenseVoice-Small；翻译使用 NLLB-200 蒸馏 600M（英文/中文/日文/韩文等 14 种语言互译）。
 """
 from __future__ import annotations
 
@@ -28,18 +31,112 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_MODEL_DIR = ROOT / "models" / "sense-voice"
+DEFAULT_TRANSLATE_DIR = ROOT / "models" / "nllb-200"
 DEFAULT_PORT = 8765
 SERVER_NAME = "yimu-local-stt"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = "1.1.0"
 MAX_BODY_BYTES = 30 * 1024 * 1024
+MAX_JSON_BYTES = 2 * 1024 * 1024
+MAX_TRANSLATE_TEXTS = 64
+MAX_TRANSLATE_ITEM_CHARS = 2000
+MAX_TRANSLATE_TOTAL_CHARS = 12000
 TARGET_RATE = 16000
 MODEL_ID = "sensevoice"
+TRANSLATE_MODEL_ID = "nllb"
+TRANSLATE_MODEL_NAME = "NLLB-200-distilled-600M-int8"
 
 TAG_RE = re.compile(r"<\|[^|>]*\|>")
 BOUNDARY_RE = re.compile(r'boundary=(?:"([^"]+)"|([^;]+))', re.I)
 
+# ---------------------------------------------------------------------------
+# 语言映射：扩展使用的语言码 <-> NLLB（Flores-200）语言码
+# ---------------------------------------------------------------------------
+EXT_LANGS = {
+    "zh-cn": "zh-CN",
+    "zh-tw": "zh-TW",
+    "en": "en",
+    "ja": "ja",
+    "ko": "ko",
+    "es": "es",
+    "fr": "fr",
+    "de": "de",
+    "ru": "ru",
+    "pt": "pt",
+    "it": "it",
+    "ar": "ar",
+    "th": "th",
+    "vi": "vi",
+}
+LANG_ALIASES = {
+    "zh": "zh-CN",
+    "zh-hans": "zh-CN",
+    "zh-sg": "zh-CN",
+    "zh-cn": "zh-CN",
+    "zh-hant": "zh-TW",
+    "zh-tw": "zh-TW",
+    "zh-hk": "zh-TW",
+    "pt-br": "pt",
+    "pt-pt": "pt",
+    "jp": "ja",
+    "kr": "ko",
+    "eng": "en",
+    "zho": "zh-CN",
+}
+NLLB_LANG = {
+    "zh-CN": "zho_Hans",
+    "zh-TW": "zho_Hant",
+    "en": "eng_Latn",
+    "ja": "jpn_Jpan",
+    "ko": "kor_Hang",
+    "es": "spa_Latn",
+    "fr": "fra_Latn",
+    "de": "deu_Latn",
+    "ru": "rus_Cyrl",
+    "pt": "por_Latn",
+    "it": "ita_Latn",
+    "ar": "arb_Arab",
+    "th": "tha_Thai",
+    "vi": "vie_Latn",
+}
+NLLB_TO_EXT = {v: k for k, v in NLLB_LANG.items()}
+
+# 各目标语言的句末标点与分句连接符
+SENTENCE_END = {
+    "zh-CN": "。",
+    "zh-TW": "。",
+    "ja": "。",
+    "th": "",
+    "ar": ".",
+}
+CLAUSE_JOIN = {"zh-CN": "，", "zh-TW": "，", "ja": "、"}
+
+SENT_BREAK_RE = re.compile(r'([.!?。！？]+)(["\'”’」』）)\]]*)\s*')
+CLAUSE_BREAK_RE = re.compile(r"[,，;；:：]\s*")
+TRAILING_PUNCT_RE = re.compile(r"[\s,，;；.。、:：!?！？]+$")
+CJK_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+KANA_RE = re.compile(r"[\u3040-\u30ff]")
+HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
+ARABIC_RE = re.compile(r"[\u0600-\u06ff]")
+THAI_RE = re.compile(r"[\u0e00-\u0e7f]")
+CYRILLIC_RE = re.compile(r"[\u0400-\u04ff]")
+VIETNAMESE_RE = re.compile(
+    r"[ăâđêôơưĂÂĐÊÔƠƯ]|[ạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]"
+)
+LATIN_STOPWORDS = {
+    "en": {"the", "and", "is", "are", "you", "to", "of", "in", "it", "that", "this", "with", "for", "on", "was", "have", "what", "not"},
+    "fr": {"le", "la", "les", "des", "est", "et", "un", "une", "que", "qui", "pour", "dans", "pas", "vous", "nous", "avec", "sur", "ce"},
+    "de": {"der", "die", "das", "und", "ist", "nicht", "ich", "sie", "mit", "ein", "eine", "zu", "den", "von", "auf", "sich", "dem", "wir"},
+    "es": {"el", "la", "los", "las", "que", "de", "en", "y", "es", "un", "una", "por", "con", "para", "no", "se", "del", "como", "pero"},
+    "pt": {"o", "a", "os", "as", "que", "de", "em", "e", "é", "um", "uma", "para", "com", "não", "por", "se", "do", "da", "mas"},
+    "it": {"il", "lo", "la", "i", "gli", "le", "che", "di", "e", "è", "un", "una", "per", "con", "non", "si", "del", "della", "ma"},
+}
+
 
 class AudioError(ValueError):
+    pass
+
+
+class TranslateError(ValueError):
     pass
 
 
@@ -237,6 +334,263 @@ class Recognizer:
             return text, lang
 
 
+def normalize_ext_lang(value: str | None) -> str:
+    """把传入的语言码规整成扩展语言码（如 zh-CN / en / ja）；auto 返回空串。"""
+    raw = str(value or "").strip()
+    if not raw or raw.lower() in ("auto", "autodetect", "detect"):
+        return ""
+    key = raw.replace("_", "-").lower()
+    if key in LANG_ALIASES:
+        return LANG_ALIASES[key]
+    if key in EXT_LANGS:
+        return EXT_LANGS[key]
+    for nllb_value, ext in NLLB_TO_EXT.items():
+        if raw.lower() == nllb_value.lower():
+            return ext
+    raise TranslateError(f"不支持的语言：{raw}")
+
+
+def detect_language(text: str) -> str:
+    """轻量级语种判断，返回扩展语言码（en / zh-CN / ja / ko / ...）。"""
+    sample = str(text or "")[:600]
+    if not sample.strip():
+        return "en"
+    if KANA_RE.search(sample):
+        return "ja"
+    if HANGUL_RE.search(sample):
+        return "ko"
+    if CJK_RE.search(sample):
+        return "zh-CN"
+    if ARABIC_RE.search(sample):
+        return "ar"
+    if THAI_RE.search(sample):
+        return "th"
+    if CYRILLIC_RE.search(sample):
+        return "ru"
+    if VIETNAMESE_RE.search(sample):
+        return "vi"
+    lowered = " " + re.sub(r"[^a-zà-ÿ0-9'’]+", " ", sample.lower()) + " "
+    scores = {}
+    for lang, words in LATIN_STOPWORDS.items():
+        scores[lang] = sum(1 for word in words if f" {word} " in lowered)
+        if lang == "en":
+            scores[lang] += 0.5
+    best = max(scores, key=scores.get)
+    return best if scores[best] > 0 else "en"
+
+
+def split_segments(text: str, split_long: int = 70):
+    """把文本切成句子 / 长句内的分句，返回 [(segment_text, sep_after)]。
+
+    sep_after 为 'clause'（后面接逗号等）、'end'（句末标点）或 ''（文本结尾）。
+    NLLB 蒸馏模型对很长的句子容易提前截断，所以超过 split_long 的句子再按逗号
+    切成分句分别翻译后拼回，保证译文完整。
+    """
+    cleaned = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not cleaned:
+        return []
+    segments = []
+    pos = 0
+    length = len(cleaned)
+    while pos < length:
+        match = SENT_BREAK_RE.search(cleaned, pos)
+        sent_end = match.start() if match else length
+        sentence = cleaned[pos:sent_end].strip()
+        end_punct = match.group(1) if match else ""
+        after = match.end() if match else length
+        if sentence:
+            added = False
+            if len(sentence) > split_long:
+                clauses = []
+                clause_pos = 0
+                for cm in CLAUSE_BREAK_RE.finditer(sentence):
+                    clause = sentence[clause_pos:cm.start()].strip()
+                    if clause:
+                        clauses.append(clause)
+                    clause_pos = cm.end()
+                tail = sentence[clause_pos:].strip()
+                if tail:
+                    clauses.append(tail)
+                if len(clauses) > 1:
+                    for index, clause in enumerate(clauses):
+                        if index < len(clauses) - 1:
+                            segments.append((clause, "clause"))
+                        else:
+                            segments.append((clause, "end" if end_punct else ""))
+                    added = True
+            if not added:
+                segments.append((sentence, "end" if end_punct else ""))
+        if after <= pos:
+            break
+        pos = after
+        if not match:
+            break
+    return segments
+
+
+def tidy_translation(text: str, target: str) -> str:
+    """整理译文：去掉模型带出的多余空格，中文/日文目标统一全角标点。"""
+    out = str(text or "").strip()
+    if not out:
+        return out
+    if target in ("zh-CN", "zh-TW"):
+        out = re.sub(r"\s+(?=[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff])", "", out)
+        out = re.sub(r"(?<=[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff])\s+", "", out)
+        out = out.replace(",", "，").replace(";", "；").replace(":", "：").replace("?", "？").replace("!", "！")
+        out = re.sub(r"\.(?=\s|$)", "。", out)
+    elif target == "ja":
+        out = re.sub(
+            r"\s+(?=[\u3040-\u30ff\u4e00-\u9fff])|(?<=[\u3040-\u30ff\u4e00-\u9fff])\s+", "", out
+        )
+        out = out.replace(",", "、").replace("?", "？").replace("!", "！")
+        out = re.sub(r"\.(?=\s|$)", "。", out)
+    out = re.sub(r"[ \t]+", " ", out)
+    return out.strip()
+
+
+class LocalTranslator:
+    """NLLB-200 distilled 600M（CTranslate2 int8）本地离线翻译。"""
+
+    def __init__(self, args):
+        model_dir = Path(args.translate_model_dir).resolve()
+        model_file = model_dir / "model.bin"
+        sp_file = model_dir / "sentencepiece.bpe.model"
+        if not model_file.exists() or not sp_file.exists():
+            raise FileNotFoundError(
+                f"未找到本地翻译模型（{model_dir}）。请先运行 setup.bat / python download_model.py 下载 NLLB-200 模型，"
+                "或加 --no-translate 仅启用语音识别。"
+            )
+        try:
+            import ctranslate2
+            import sentencepiece as spm
+        except Exception as exc:  # noqa: BLE001
+            raise RuntimeError(
+                "缺少 Python 依赖 ctranslate2 / sentencepiece，请先运行 setup.bat 或 pip install -r requirements.txt"
+            ) from exc
+
+        self.model_dir = str(model_dir)
+        self.sp = spm.SentencePieceProcessor(model_file=str(sp_file))
+        self.threads = max(1, int(args.translate_threads))
+        device = str(args.translate_device or "cpu").lower()
+        try:
+            self.ct2 = ctranslate2.Translator(
+                self.model_dir, device=device, compute_type="int8", intra_threads=self.threads, inter_threads=1
+            )
+        except Exception as exc:  # noqa: BLE001
+            if device != "cpu":
+                log(f"[warn] 翻译模型 {device} 初始化失败（{exc}），回退到 CPU")
+                device = "cpu"
+                self.ct2 = ctranslate2.Translator(
+                    self.model_dir, device="cpu", compute_type="int8", intra_threads=self.threads, inter_threads=1
+                )
+            else:
+                raise
+        self.device = device
+        self.model_name = TRANSLATE_MODEL_NAME
+        self.lock = threading.Lock()
+
+    def warmup(self):
+        try:
+            self.translate(["Hello."], "auto", "zh-CN")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _translate_segments(self, items, target_nllb: str):
+        """items: [(segment_text, src_nllb)]，返回等长译文列表。"""
+        outputs = [""] * len(items)
+        pending = []
+        for index, (segment, src_nllb) in enumerate(items):
+            if not src_nllb or src_nllb == target_nllb:
+                continue
+            tokens = [src_nllb] + self.sp.encode(segment, out_type=str) + ["</s>"]
+            pending.append((index, tokens))
+        if not pending:
+            return outputs
+        chunk_size = 24
+        for start in range(0, len(pending), chunk_size):
+            chunk = pending[start:start + chunk_size]
+            batch = [tokens for _, tokens in chunk]
+            with self.lock:
+                results = self.ct2.translate_batch(
+                    batch,
+                    target_prefix=[[target_nllb]] * len(batch),
+                    beam_size=2,
+                    max_decoding_length=256,
+                    disable_unk=True,
+                    no_repeat_ngram_size=3,
+                    repetition_penalty=1.05,
+                )
+            for (index, _), result in zip(chunk, results):
+                hypothesis = list(result.hypotheses[0]) if result.hypotheses else []
+                if hypothesis and hypothesis[0] == target_nllb:
+                    hypothesis = hypothesis[1:]
+                outputs[index] = self.sp.decode(hypothesis).strip()
+        return outputs
+
+    def translate(self, texts, source="auto", target="zh-CN"):
+        """翻译一组文本，返回 (translations, detected_source)。"""
+        target_ext = normalize_ext_lang(target)
+        if not target_ext:
+            raise TranslateError("缺少目标语言（target）")
+        target_nllb = NLLB_LANG[target_ext]
+        source_raw = str(source or "").strip()
+        if source_raw.lower() in ("", "auto", "autodetect", "detect"):
+            source_fixed_ext = ""
+        else:
+            source_fixed_ext = normalize_ext_lang(source_raw)
+        source_fixed_nllb = NLLB_LANG[source_fixed_ext] if source_fixed_ext else ""
+
+        plans = []  # 每条原始文本的翻译计划
+        flat = []   # (segment_text, src_nllb)
+        detected_source = source_fixed_ext
+        for raw in texts:
+            text = str(raw if raw is not None else "").strip()
+            if not text:
+                plans.append(None)
+                continue
+            ext = source_fixed_ext or detect_language(text)
+            if not detected_source:
+                detected_source = ext
+            src_nllb = NLLB_LANG[ext]
+            if src_nllb == target_nllb:
+                plans.append(("same", text))
+                continue
+            plan = []
+            for segment, sep_after in split_segments(text):
+                flat.append((segment, src_nllb))
+                plan.append((sep_after, len(flat) - 1))
+            plans.append(("split", plan))
+
+        translated_flat = self._translate_segments(flat, target_nllb)
+
+        sentence_end = SENTENCE_END.get(target_ext, ".")
+        clause_join = CLAUSE_JOIN.get(target_ext, ", ")
+        results = []
+        for plan in plans:
+            if plan is None:
+                results.append("")
+                continue
+            if plan[0] == "same":
+                results.append(plan[1])
+                continue
+            parts = []
+            segments = plan[1]
+            for index, (sep_after, flat_index) in enumerate(segments):
+                original_segment = flat[flat_index][0]
+                piece = translated_flat[flat_index] or ""
+                piece = tidy_translation(TRAILING_PUNCT_RE.sub("", piece.strip()).strip(), target_ext)
+                piece = TRAILING_PUNCT_RE.sub("", piece).strip()
+                if not piece:
+                    piece = TRAILING_PUNCT_RE.sub("", original_segment).strip()
+                parts.append(piece)
+                if index < len(segments) - 1:
+                    parts.append(clause_join if sep_after == "clause" else sentence_end)
+                elif sep_after == "end":
+                    parts.append(sentence_end)
+            results.append("".join(parts).strip())
+        return results, (detected_source or "en")
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"{SERVER_NAME}/{SERVER_VERSION}"
     protocol_version = "HTTP/1.1"
@@ -281,6 +635,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802
         path = urlparse(self.path).path.rstrip("/") or "/"
         ctx = self.ctx
+        translator = getattr(ctx, "translator", None)
         if path == "/health":
             self._json(
                 200,
@@ -295,45 +650,111 @@ class Handler(BaseHTTPRequestHandler):
                     "provider": ctx.provider,
                     "threads": ctx.threads,
                     "language": ctx.language or "auto",
+                    "translate": bool(translator),
+                    "translateModel": TRANSLATE_MODEL_ID if translator else "",
+                    "translateModelName": translator.model_name if translator else "",
+                    "capabilities": ["stt", "translate"] if translator else ["stt"],
                     "uptimeSec": int(time.time() - self.server.started_at),
                 },
             )
             return
         if path in ("/v1/models", "/models"):
-            self._json(
-                200,
-                {
-                    "object": "list",
-                    "data": [
-                        {"id": MODEL_ID, "object": "model", "created": 0, "owned_by": "yimu-local"},
-                        {"id": ctx.model_name, "object": "model", "created": 0, "owned_by": "yimu-local"},
-                    ],
-                },
-            )
+            data = [
+                {"id": MODEL_ID, "object": "model", "created": 0, "owned_by": "yimu-local"},
+                {"id": ctx.model_name, "object": "model", "created": 0, "owned_by": "yimu-local"},
+            ]
+            if translator:
+                data.append({"id": TRANSLATE_MODEL_ID, "object": "model", "created": 0, "owned_by": "yimu-local"})
+            self._json(200, {"object": "list", "data": data})
             return
         if path == "/":
+            endpoints = ["GET /health", "GET /v1/models", "POST /v1/audio/transcriptions"]
+            if translator:
+                endpoints.append("POST /v1/translate")
             self._json(
                 200,
                 {
                     "name": SERVER_NAME,
                     "version": SERVER_VERSION,
-                    "endpoints": ["GET /health", "GET /v1/models", "POST /v1/audio/transcriptions"],
+                    "endpoints": endpoints,
                     "model": ctx.model_name,
+                    "translateModel": translator.model_name if translator else "",
                 },
             )
             return
         self._error(404, f"未知路径：{path}", "not_found")
 
+    def _handle_translate(self, length: int):
+        translator = getattr(self.ctx, "translator", None)
+        if translator is None:
+            self._error(503, "本地翻译模型未加载；请确认已下载 NLLB 模型并重启服务", "server_error")
+            return
+        if length <= 0:
+            self._error(400, "请求体为空")
+            return
+        if length > MAX_JSON_BYTES:
+            self._error(413, f"请求体过大（上限 {MAX_JSON_BYTES // 1024} KB）")
+            return
+        body = self.rfile.read(length)
+        try:
+            try:
+                payload = json.loads(body.decode("utf-8"))
+            except Exception as exc:  # noqa: BLE001
+                raise TranslateError("请求体不是合法的 JSON") from exc
+            if not isinstance(payload, dict):
+                raise TranslateError("请求体应为 JSON 对象")
+            texts_raw = payload.get("texts")
+            if texts_raw is None and "text" in payload:
+                texts_raw = [payload.get("text")]
+            if not isinstance(texts_raw, list):
+                raise TranslateError("缺少 texts 数组")
+            if len(texts_raw) > MAX_TRANSLATE_TEXTS:
+                raise TranslateError(f"一次最多翻译 {MAX_TRANSLATE_TEXTS} 条文本")
+            texts = [str(item if item is not None else "") for item in texts_raw]
+            if any(len(text) > MAX_TRANSLATE_ITEM_CHARS for text in texts):
+                raise TranslateError(f"单条文本过长（上限 {MAX_TRANSLATE_ITEM_CHARS} 字符）")
+            total = sum(len(text) for text in texts)
+            if total > MAX_TRANSLATE_TOTAL_CHARS:
+                raise TranslateError(f"本次请求文本过长（总上限 {MAX_TRANSLATE_TOTAL_CHARS} 字符）")
+            source = payload.get("source", payload.get("sourceLang", "auto"))
+            target = payload.get("target", payload.get("targetLang", "zh-CN"))
+            if not target:
+                raise TranslateError("缺少目标语言（target）")
+            started = time.time()
+            translations, detected = translator.translate(texts, source, target)
+            elapsed = time.time() - started
+            if not getattr(self.server, "quiet", False) and any(text.strip() for text in texts):
+                preview = (translations[0] if translations else "")[:48]
+                log(f"[MT] {len(texts)} 条 {source}->{target} ({elapsed:.2f}s) | {preview}")
+            self._json(
+                200,
+                {
+                    "translations": translations,
+                    "source": detected,
+                    "target": target,
+                    "model": translator.model_name,
+                    "elapsed": round(elapsed, 3),
+                },
+            )
+        except TranslateError as exc:
+            self._error(400, str(exc))
+        except Exception as exc:  # noqa: BLE001
+            log(f"[error] 翻译失败：{exc!r}")
+            self._error(500, f"本地翻译失败：{exc}", "server_error")
+
     def do_POST(self):  # noqa: N802
         path = urlparse(self.path).path.rstrip("/") or "/"
-        if path not in ("/v1/audio/transcriptions", "/audio/transcriptions"):
-            self._error(404, f"未知路径：{path}", "not_found")
-            return
         length_header = self.headers.get("Content-Length")
         try:
             length = int(length_header or "0")
         except ValueError:
             self._error(400, "Content-Length 无效")
+            return
+        if path in ("/v1/translate", "/translate"):
+            self._handle_translate(length)
+            return
+        if path not in ("/v1/audio/transcriptions", "/audio/transcriptions"):
+            self._error(404, f"未知路径：{path}", "not_found")
             return
         if length <= 0:
             self._error(400, "请求体为空，请上传音频文件")
@@ -386,22 +807,25 @@ class Server(ThreadingHTTPServer):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="译幕本地语音识别服务（SenseVoice-Small ONNX）")
+    parser = argparse.ArgumentParser(description="译幕本地语音识别 + 本地翻译服务（SenseVoice-Small + NLLB-200）")
     parser.add_argument("--host", default=os.environ.get("YIMU_STT_HOST", "127.0.0.1"), help="监听地址（默认仅本机 127.0.0.1）")
     parser.add_argument("--port", type=int, default=int(os.environ.get("YIMU_STT_PORT", str(DEFAULT_PORT))), help=f"监听端口（默认 {DEFAULT_PORT}）")
-    parser.add_argument("--model-dir", default=str(DEFAULT_MODEL_DIR), help="模型目录（包含 model.int8.onnx 与 tokens.txt）")
-    parser.add_argument("--model-file", default="", help="指定 ONNX 模型文件（可选）")
+    parser.add_argument("--model-dir", default=str(DEFAULT_MODEL_DIR), help="语音识别模型目录（包含 model.int8.onnx 与 tokens.txt）")
+    parser.add_argument("--model-file", default="", help="指定语音识别 ONNX 模型文件（可选）")
     parser.add_argument("--tokens", default="", help="指定 tokens.txt（可选）")
-    parser.add_argument("--threads", type=int, default=min(4, os.cpu_count() or 2), help="推理线程数（默认 4）")
-    parser.add_argument("--provider", default="cpu", help="推理设备：cpu / cuda（需要对应的 sherpa-onnx 构建）")
+    parser.add_argument("--threads", type=int, default=min(4, os.cpu_count() or 2), help="语音识别推理线程数（默认 4）")
+    parser.add_argument("--provider", default="cpu", help="语音识别推理设备：cpu / cuda（需要对应的 sherpa-onnx 构建）")
     parser.add_argument("--language", default="", help="识别语言：留空自动检测，或 zh / en / ja / ko / yue")
     parser.add_argument("--no-itn", action="store_true", help="关闭逆文本归一化（标点与数字规整）")
+    parser.add_argument("--translate-model-dir", default=str(DEFAULT_TRANSLATE_DIR), help="本地翻译模型目录（NLLB-200 CT2，包含 model.bin 与 sentencepiece.bpe.model）")
+    parser.add_argument("--translate-threads", type=int, default=min(8, os.cpu_count() or 2), help="翻译推理线程数（默认不超过 8）")
+    parser.add_argument("--translate-device", default="cpu", help="翻译设备：cpu / cuda（cuda 需要系统安装 cuBLAS/cuDNN，失败会自动回退 CPU）")
+    parser.add_argument("--no-translate", action="store_true", help="不加载翻译模型，仅提供语音识别")
     parser.add_argument("--quiet", action="store_true", help="减少日志输出")
     args = parser.parse_args(argv)
 
     try:
-        matrix = __import__("sherpa_onnx")
-        _ = matrix
+        import sherpa_onnx  # noqa: F401
     except Exception as exc:  # noqa: BLE001
         log(f"无法导入 sherpa_onnx：{exc}\n请先运行 setup.bat（或 pip install -r requirements.txt）")
         return 2
@@ -412,18 +836,40 @@ def main(argv=None):
         log(f"启动失败：{exc}")
         return 2
 
+    translator = None
+    translate_note = ""
+    if not args.no_translate:
+        try:
+            translator = LocalTranslator(args)
+        except FileNotFoundError as exc:
+            translate_note = f"未加载本地翻译模型：{exc}"
+            log(f"[warn] {translate_note}")
+        except Exception as exc:  # noqa: BLE001
+            log(f"启动失败（翻译模型）：{exc}")
+            return 2
+    ctx.translator = translator
+
     started = time.time()
     ctx.warmup()
+    if translator is not None:
+        translator.warmup()
     warm = time.time() - started
 
     server = Server((args.host, args.port), Handler, ctx, quiet=args.quiet)
     shown_host = "127.0.0.1" if args.host in ("0.0.0.0", "::") else args.host
     base_url = f"http://{shown_host}:{args.port}/v1"
-    log("译幕 · 本地语音识别服务已启动")
-    log(f"  模型：{ctx.model_name}（{os.path.basename(ctx.model_path)}，{ctx.provider}，{ctx.threads} 线程，语言 {ctx.language or 'auto'}）")
+    log("译幕 · 本地语音识别与翻译服务已启动")
+    log(f"  语音识别：{ctx.model_name}（{os.path.basename(ctx.model_path)}，{ctx.provider}，{ctx.threads} 线程，语言 {ctx.language or 'auto'}）")
+    if translator is not None:
+        log(f"  本地翻译：{translator.model_name}（{translator.device}，{translator.threads} 线程，14 种语言）")
+    else:
+        log("  本地翻译：未启用（仅语音识别可用）")
     log(f"  预热：{warm:.2f}s")
-    log(f"  OpenAI 兼容接口：{base_url}/audio/transcriptions")
+    log(f"  语音识别接口：{base_url}/audio/transcriptions")
+    if translator is not None:
+        log(f"  本地翻译接口：{base_url}/translate")
     log(f"  健康检查：http://{shown_host}:{args.port}/health  · 扩展会自动发现，无需填写 API Key")
+    log("  所有音频与文本只在本机处理（127.0.0.1），不消耗任何云端额度。")
     log("  按 Ctrl+C 停止；保持此窗口开启，扩展才能使用本地模型。")
     try:
         server.serve_forever(poll_interval=0.3)

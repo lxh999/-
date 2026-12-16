@@ -16,17 +16,25 @@ import {
 } from '../src/shared/ai.js';
 import { normalizeSettings } from '../src/shared/config.js';
 
+const LOCAL_TRANSLATE_URL = 'http://127.0.0.1:8765/v1/translate';
+
 beforeEach(() => {
   __internals.resetFreeProviderHealth();
+  __internals.resetLocalTranslateState();
 });
 
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function withFetch(mock, fn) {
+function withFetch(mock, fn, { local = false } = {}) {
   const original = globalThis.fetch;
-  globalThis.fetch = mock;
+  globalThis.fetch = async (url, options) => {
+    if (!local && String(url) === LOCAL_TRANSLATE_URL) {
+      throw new TypeError('fetch failed (local translation not enabled in this test)');
+    }
+    return mock(url, options);
+  };
   return Promise.resolve()
     .then(fn)
     .finally(() => {
@@ -311,6 +319,109 @@ test('free engine reports a combined error when every free provider fails and th
     await assert.rejects(() => translateTexts(settings, ['Hello again']), /免费翻译暂不可用/);
     assert.equal(calls, before, 'while both providers are cooling down no network request should be made');
   });
+});
+
+test('free engine prefers the local NLLB service and never calls cloud providers when it succeeds', async () => {
+  const settings = normalizeSettings({ engine: 'free', targetLang: 'zh-CN', sourceLang: 'auto' });
+  const calls = [];
+  await withFetch(async (url, options) => {
+    calls.push({ url: String(url), body: JSON.parse(options.body) });
+    const texts = JSON.parse(options.body).texts;
+    return jsonResponse({ translations: texts.map((text) => `本地:${text}`), source: 'en', target: 'zh-CN' });
+  }, async () => {
+    const result = await translateTexts(settings, ['Hello world', '', 'Second line'], { domain: 'stream' });
+    assert.deepEqual(result, ['本地:Hello world', '', '本地:Second line']);
+  }, { local: true });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, LOCAL_TRANSLATE_URL);
+  assert.deepEqual(calls[0].body, { texts: ['Hello world', 'Second line'], source: 'auto', target: 'zh-CN' });
+});
+
+test('local translation chunks long text like the free path and rejoins chunks in order', async () => {
+  const settings = normalizeSettings({ engine: 'free', targetLang: 'zh-CN', sourceLang: 'en' });
+  const sentence = 'The quick brown fox jumps over the lazy dog near the river bank. ';
+  const longText = (sentence.repeat(16) + 'One more short line.').trim();
+  const calls = [];
+  await withFetch(async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push(body);
+    return jsonResponse({ translations: body.texts.map((_, index) => `[${index}]`) });
+  }, async () => {
+    const result = await translateTexts(settings, [longText, 'Short line'], { domain: 'page' });
+    assert.ok(calls.length >= 1);
+    const sent = calls.flatMap((call) => call.texts);
+    assert.ok(sent.length >= 4, `expected several chunks, got ${sent.length}`);
+    assert.ok(sent.length <= 40);
+    assert.equal(sent[sent.length - 1], 'Short line');
+    for (const item of sent) assert.ok(item.length <= 450);
+    assert.ok(result[0].startsWith('['));
+    assert.equal(result[0], sent.slice(0, -1).map((_, index) => `[${index}]`).join(''));
+    assert.equal(result[1], `[${sent.length - 1}]`);
+  }, { local: true });
+});
+
+test('local failure falls back to MyMemory, then skips local briefly during cooldown', async () => {
+  const settings = normalizeSettings({ engine: 'free', targetLang: 'zh-CN', sourceLang: 'en' });
+  let localCalls = 0;
+  let cloudCalls = 0;
+  await withFetch(async (url) => {
+    if (String(url) === LOCAL_TRANSLATE_URL) {
+      localCalls += 1;
+      return jsonResponse({ error: { message: 'local model crashed' } }, 500);
+    }
+    cloudCalls += 1;
+    return jsonResponse({ responseData: { translatedText: '云端译文' }, responseStatus: 200 });
+  }, async () => {
+    const first = await translateTexts(settings, ['Hello world'], { domain: 'text' });
+    assert.deepEqual(first, ['云端译文']);
+    assert.equal(localCalls, 1);
+    const second = await translateTexts(settings, ['Hello again'], { domain: 'text' });
+    assert.deepEqual(second, ['云端译文']);
+    assert.equal(localCalls, 1, 'local service should be skipped while cooling down');
+    assert.equal(cloudCalls, 2);
+    // 冷却结束后重新尝试本机
+    __internals.localTranslateState.downUntil = 0;
+    __internals.localTranslateState.lastError = null;
+    await withFetch(async (url, options) => {
+      if (String(url) === LOCAL_TRANSLATE_URL) {
+        localCalls += 1;
+        const body = JSON.parse(options.body);
+        return jsonResponse({ translations: body.texts.map((text) => `恢复:${text}`) });
+      }
+      cloudCalls += 1;
+      return jsonResponse({ responseData: { translatedText: '不应走到云端' }, responseStatus: 200 });
+    }, async () => {
+      const third = await translateTexts(settings, ['Back again'], { domain: 'text' });
+      assert.deepEqual(third, ['恢复:Back again']);
+    }, { local: true });
+    assert.equal(localCalls, 2);
+    assert.equal(cloudCalls, 2);
+  }, { local: true });
+});
+
+test('outdated local service (404) explains how to restart it when cloud also fails', async () => {
+  const settings = normalizeSettings({ engine: 'free', targetLang: 'zh-CN', sourceLang: 'en' });
+  let localCalls = 0;
+  await withFetch(async (url) => {
+    if (String(url) === LOCAL_TRANSLATE_URL) {
+      localCalls += 1;
+      return new Response('Not Found', { status: 404 });
+    }
+    return new Response('Too Many Requests', { status: 429 });
+  }, async () => {
+    await assert.rejects(
+      () => translateTexts(settings, ['Hello world'], { domain: 'text' }),
+      (error) => {
+        assert.equal(error.code, 'free_quota');
+        assert.match(error.message, /本机翻译服务版本过旧/);
+        assert.match(error.message, /local-stt\/start\.bat/);
+        return true;
+      },
+    );
+    // 404 会进入更长的冷却期，避免每次请求都先打一次必失败的旧本机服务
+    await assert.rejects(() => translateTexts(settings, ['Second try'], { domain: 'text' }));
+    assert.equal(localCalls, 1);
+  }, { local: true });
 });
 
 test('transcribeAudio posts multipart audio to /audio/transcriptions with STT fallback config', async () => {

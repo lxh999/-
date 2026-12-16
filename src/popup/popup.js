@@ -388,7 +388,7 @@ function renderEngineIndicators() {
   $('enginePillText').textContent = ai ? 'AI 引擎' : '极速引擎';
   pill.title = ai
     ? `当前：AI 大模型${state.settings.chatModel ? `（${state.settings.chatModel}）` : ''} · 点击更换`
-    : '当前：极速翻译（免费，自动回退 MyMemory / Google 公共接口；AI 听译需另配语音识别）· 点击更换';
+    : '当前：极速翻译（本机模型优先、零额度；本机未启动时自动回退 MyMemory / Google 公共接口；AI 听译需另配语音识别）· 点击更换';
 }
 
 function fillLanguageSelects() {
@@ -1317,21 +1317,42 @@ function updateLocalSttUi() {
     const name = local.modelName || 'SenseVoice';
     text.textContent = `已检测到本地语音识别：${name}（127.0.0.1，无需 Key）。AI 听译会自动使用本地模型。`;
   } else if (local.checked) {
-    text.textContent = '未检测到本地语音识别服务（可选）：运行 local-stt/start.bat 后，AI 听译可免 Key 离线转写。';
+    text.textContent = '未检测到本地服务（可选）：运行 local-stt/start.bat 后，AI 听译可免 Key 离线转写。';
   } else {
-    text.textContent = '正在检测本地语音识别服务…';
+    text.textContent = '正在检测本地服务…';
   }
   const useBtn = $('useLocalSttBtn');
   if (useBtn) useBtn.hidden = !local.ok;
+
+  const trRow = $('localTranslateRow');
+  const trText = $('localTranslateText');
+  if (trRow && trText) {
+    const ready = Boolean(local.ok && local.translate);
+    trRow.classList.toggle('is-ok', ready);
+    trRow.classList.toggle('is-warn', Boolean(local.ok && !local.translate));
+    if (ready) {
+      const model = local.translateModelName ? local.translateModelName.replace(/-int8$/i, '') : 'NLLB-200';
+      trText.textContent = `本机翻译已就绪：${model}（127.0.0.1）· 极速翻译优先使用本机模型，不消耗云端额度。`;
+    } else if (local.ok && !local.translate) {
+      trText.textContent = '本地服务版本较旧（未加载翻译模型）：请关闭后重新运行 local-stt/start.bat，翻译即可改走本机。';
+    } else if (local.checked) {
+      trText.textContent = '未检测到本机翻译服务：运行 local-stt/start.bat 后，翻译与听译都走本机，离线且不限额度。';
+    } else {
+      trText.textContent = '正在检测本机翻译服务…';
+    }
+  }
 }
 
 async function refreshLocalStt(force = false) {
   state.localSttCheckedAt = Date.now();
   const res = await sendBg({ type: 'DETECT_LOCAL_STT', force: Boolean(force) });
-  const raw = res && res.ok && res.local ? res.local : { ok: false, error: '未检测到本地语音识别服务' };
+  const raw = res && res.ok && res.local ? res.local : { ok: false, error: '未检测到本地服务' };
   const next = { ...raw, checked: true };
   const prev = state.localStt || {};
-  const changed = Boolean(prev.ok) !== Boolean(next.ok) || (prev.modelName || '') !== (next.modelName || '');
+  const changed =
+    Boolean(prev.ok) !== Boolean(next.ok) ||
+    (prev.modelName || '') !== (next.modelName || '') ||
+    Boolean(prev.translate) !== Boolean(next.translate);
   state.localStt = next;
   updateLocalSttUi();
   if (state.formInitialized) renderSttStatus();
@@ -1438,7 +1459,7 @@ async function handleSaveSettings() {
     '设置已保存',
     state.settings.engine === 'ai'
       ? `当前引擎：AI 大模型 · ${state.settings.chatModel}`
-      : '当前引擎：极速翻译 · 无需密钥',
+      : '当前引擎：极速翻译 · 本机优先，无需密钥',
   );
   showToast('设置已保存');
 }

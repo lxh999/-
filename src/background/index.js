@@ -270,6 +270,9 @@ async function detectLocalStt(force = false) {
         baseUrl: LOCAL_STT.baseUrl,
         endpoint: `${LOCAL_STT.baseUrl}/audio/transcriptions`,
         provider: data.provider || 'cpu',
+        translate: Boolean(data.translate),
+        translateModel: data.translateModel || '',
+        translateModelName: data.translateModelName || '',
       };
     } else {
       value = { ok: false, error: '本地语音识别服务未返回有效响应' };

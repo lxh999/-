@@ -1638,6 +1638,18 @@ input:focus-visible {
   background: #2f8f46;
   box-shadow: 0 0 0 2px rgba(47, 143, 70, 0.18);
 }
+.local-stt.is-warn {
+  border-color: rgba(217, 67, 26, 0.22);
+  background: #fbeadf;
+  color: #7d331e;
+}
+.local-stt.is-warn .local-stt-dot {
+  background: #d9431a;
+  box-shadow: 0 0 0 2px rgba(217, 67, 26, 0.16);
+}
+#localTranslateRow {
+  margin: 8px 0 0;
+}
 
 .local-stt-text {
   flex: 1;

@@ -1,6 +1,6 @@
 {
   "name": "yimu-ai-translator",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "译幕 YIMU — Chrome AI 实时翻译与视频字幕扩展",
   "scripts": {
     "build": "node scripts/build.mjs",
