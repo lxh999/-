@@ -8,8 +8,8 @@
 
 ## 直接下载
 
-- **完整分享包（推荐）**：[`yimu-ai-translator-v1.0.3-full.zip`](https://github.com/lxh999/-/releases/download/v1.0.3/yimu-ai-translator-v1.0.3-full.zip)（约 813 MB）——含可直接加载的扩展、本地语音识别与本地翻译模型（约 850 MB）、离线安装包、源码、测试和文档。首次使用请按 [`START-HERE.md`](START-HERE.md) 操作。
-- **仅扩展本体**：[`yimu-ai-translator-v1.0.3.zip`](https://github.com/lxh999/-/releases/download/v1.0.3/yimu-ai-translator-v1.0.3.zip)（约 212 KB）。
+- **完整分享包（推荐）**：[`yimu-ai-translator-v1.0.4-full.zip`](https://github.com/lxh999/-/releases/download/v1.0.4/yimu-ai-translator-v1.0.4-full.zip)（约 813 MB）——含可直接加载的扩展、本地语音识别与本地翻译模型（约 850 MB）、离线安装包、源码、测试和文档。首次使用请按 [`START-HERE.md`](START-HERE.md) 操作。
+- **仅扩展本体**：[`yimu-ai-translator-v1.0.4.zip`](https://github.com/lxh999/-/releases/download/v1.0.4/yimu-ai-translator-v1.0.4.zip)（约 212 KB）。
 - 全部版本与更新记录见 [Releases](https://github.com/lxh999/-/releases)。
 
 > 本仓库保存源码与文档（不含约 850 MB 的本地模型、离线 wheel 与打包产物）；模型、离线依赖包和完整分享包都在上面的 Release 附件里。从仓库克隆源码后如需本地听译与本地翻译，请按 `local-stt/README.md` 运行 `setup.bat`（或下载完整分享包），再执行 `npm install` 恢复依赖。
@@ -78,14 +78,14 @@
 
 **方式 A：直接加载已打包产物（推荐）**
 
-1. 解压 `release/yimu-ai-translator-v1.0.3.zip` 到任意固定目录（或直接使用仓库里的 `dist/` 目录）。
+1. 解压 `release/yimu-ai-translator-v1.0.4.zip` 到任意固定目录（或直接使用仓库里的 `dist/` 目录）。
 2. 打开 `chrome://extensions/`（Edge 为 `edge://extensions/`），打开右上角「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择解压后的目录（含 `manifest.json` 的那一层）。
 4. 建议在扩展菜单里把「译幕」固定到工具栏，并刷新已经打开的网页使内容脚本生效。
 
 > 需要 Chrome / Edge 116 及以上版本（使用了 Offscreen Document 与 Popover API）。
 >
-> 可选：如需离线/免 Key 的 AI 听译与本地翻译（不消耗公共额度），使用项目自带的 `local-stt/`（见上文「本地语音识别与本地翻译」）；本工作区已安装好依赖与模型，`release/yimu-ai-translator-v1.0.3.zip` 只包含扩展本体。
+> 可选：如需离线/免 Key 的 AI 听译与本地翻译（不消耗公共额度），使用项目自带的 `local-stt/`（见上文「本地语音识别与本地翻译」）；本工作区已安装好依赖与模型，`release/yimu-ai-translator-v1.0.4.zip` 只包含扩展本体。
 
 **方式 B：从源码构建**
 
@@ -93,7 +93,7 @@
 npm install
 npm run icons     # 重新生成图标（可选）
 npm run build     # 输出 dist/
-npm run package   # 构建并生成 release/yimu-ai-translator-v1.0.3.zip
+npm run package   # 构建并生成 release/yimu-ai-translator-v1.0.4.zip
 ```
 
 **方式 C：分享给他人（完整项目包）**
@@ -102,7 +102,7 @@ npm run package   # 构建并生成 release/yimu-ai-translator-v1.0.3.zip
 npm run package:share   # 先重新构建扩展与安装 zip，再打包完整分享包
 ```
 
-生成 `release/yimu-ai-translator-v1.0.3-full.zip`（约 813 MB）：一个压缩文件里同时包含可直接加载的 `dist/`、仅扩展的安装包 `release/yimu-ai-translator-v1.0.3.zip`、`local-stt/`（服务脚本、228 MB SenseVoice 语音模型、622 MB NLLB 翻译模型以及 Windows x64 Python 3.12/3.13 的离线 wheel）、源码、测试、界面截图、本 README 和面向使用者的 [`START-HERE.md`](START-HERE.md) 快速上手说明。为了方便在不同电脑上使用，包内不包含 `node_modules/`（`npm install` 恢复）、`local-stt/.venv/`（对方运行 `local-stt\setup.bat` 自动生成）和 `.workbuddy/`。收到压缩包的人按 `START-HERE.md` 操作即可：加载 `dist/` 安装扩展；运行 `local-stt\setup.bat` 安装依赖（包内已带模型与离线 wheel，Python 3.12/3.13 无需联网），再双击 `start.bat` 即可启用本地听译与本地翻译。
+生成 `release/yimu-ai-translator-v1.0.4-full.zip`（约 813 MB）：一个压缩文件里同时包含可直接加载的 `dist/`、仅扩展的安装包 `release/yimu-ai-translator-v1.0.4.zip`、`local-stt/`（服务脚本、228 MB SenseVoice 语音模型、622 MB NLLB 翻译模型以及 Windows x64 Python 3.12/3.13 的离线 wheel）、源码、测试、界面截图、本 README 和面向使用者的 [`START-HERE.md`](START-HERE.md) 快速上手说明。为了方便在不同电脑上使用，包内不包含 `node_modules/`（`npm install` 恢复）、`local-stt/.venv/`（对方运行 `local-stt\setup.bat` 自动生成）和 `.workbuddy/`。收到压缩包的人按 `START-HERE.md` 操作即可：加载 `dist/` 安装扩展；运行 `local-stt\setup.bat` 安装依赖（包内已带模型与离线 wheel，Python 3.12/3.13 无需联网），再双击 `start.bat` 即可启用本地听译与本地翻译。
 
 ## 配置 AI（可选）
 
@@ -176,7 +176,7 @@ local-stt/                本地语音识别 + 本地翻译伴随服务（SenseV
   models/nllb-200/        本地翻译模型（NLLB-200 distilled 600M int8 CT2，含 NOTICE 许可说明）
 tests/                    Node 单元测试与基于系统 Edge 的浏览器端 E2E
 docs/screenshots/         E2E 过程中截取的界面截图
-release/                  打包好的扩展 zip（yimu-ai-translator-v1.0.3.zip）与完整分享包（...-full.zip）
+release/                  打包好的扩展 zip（yimu-ai-translator-v1.0.4.zip）与完整分享包（...-full.zip）
 ```
 
 ## 测试

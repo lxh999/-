@@ -21,7 +21,7 @@
 3. 打开「开发者模式」开关（Chrome 在右上角，Edge 在左侧栏）。
 4. 点击「**加载已解压的扩展程序**」，选择下面任意一个目录（必须是含 `manifest.json` 的那一层）：
    - 推荐：压缩包里的 `dist/` 文件夹；
-   - 或把 `release/yimu-ai-translator-v1.0.3.zip` 解压出来的文件夹。
+   - 或把 `release/yimu-ai-translator-v1.0.4.zip` 解压出来的文件夹。
 5. 建议把「译幕」固定到工具栏：点浏览器右上角的拼图图标 → 找到「译幕」→ 点图钉。
 6. 打开任意网页，点工具栏的「译幕」图标（或按 `Alt + Shift + Y`，macOS 为 `Command + Shift + Y`）即可使用。
 
@@ -88,7 +88,7 @@
 | --- | --- |
 | `START-HERE.md` | 本说明（第一次使用先看这里） |
 | `dist/` | 构建好的浏览器扩展，可直接「加载已解压的扩展程序」 |
-| `release/yimu-ai-translator-v1.0.3.zip` | 仅扩展本体的安装包，可以单独发给只需要插件的人 |
+| `release/yimu-ai-translator-v1.0.4.zip` | 仅扩展本体的安装包，可以单独发给只需要插件的人 |
 | `local-stt/` | 本地语音识别 + 本地翻译服务：`setup.bat`、`start.bat`、`server.py`、两个模型（`models/sense-voice/` 语音识别、`models/nllb-200/` 本地翻译）与离线 Python 安装包（`wheels/`） |
 | `src/`、`scripts/` | 扩展源码、构建与打包脚本（`scripts/package-share.mjs` 可重新生成本分享包） |
 | `tests/` | 单元测试与浏览器端 E2E（40 个单测、24 个 E2E） |
@@ -110,8 +110,8 @@
 ```bash
 npm install
 npm run build          # 生成 dist/
-npm run package        # 生成扩展 zip：release/yimu-ai-translator-v1.0.3.zip
-npm run package:share  # 重新构建并生成完整分享包：release/yimu-ai-translator-v1.0.3-full.zip
+npm run package        # 生成扩展 zip：release/yimu-ai-translator-v1.0.4.zip
+npm run package:share  # 重新构建并生成完整分享包：release/yimu-ai-translator-v1.0.4-full.zip
 npm test               # 40 个单元测试
 npm run test:e2e       # 24 个浏览器端 E2E（无头 Edge + 本地 mock 服务）
 ```
