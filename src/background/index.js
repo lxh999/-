@@ -97,7 +97,7 @@ async function handleTranslate(message) {
     : [];
   if (!texts.length) return { ok: true, translations: [] };
 
-  const domain = ['text', 'selection', 'page', 'subtitle', 'live'].includes(message.domain)
+  const domain = ['text', 'selection', 'page', 'subtitle', 'live', 'stream'].includes(message.domain)
     ? message.domain
     : 'text';
   const context = String(message.context || '').slice(-600);
@@ -117,7 +117,7 @@ async function handleTranslate(message) {
       const translated = await translateTexts(
         settings,
         missing.map((index) => texts[index]),
-        { domain, context, concurrency: domain === 'live' ? 1 : 2 },
+        { domain, context, concurrency: domain === 'live' ? 1 : domain === 'stream' ? 4 : 3 },
       );
       missing.forEach((index, offset) => {
         const value = translated[offset];

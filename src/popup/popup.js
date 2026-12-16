@@ -18,6 +18,9 @@ const POLL_MS = 480;
 function idlePage() {
   return { active: false, total: 0, done: 0, failed: 0, error: '', code: '', translated: 0 };
 }
+function idleStream() {
+  return { active: false, site: 'generic', label: '', total: 0, done: 0, failed: 0, pending: 0, rows: 0, error: '', code: '' };
+}
 function idleNative() {
   return { active: false, videos: 0, detected: false, segments: 0, startedAt: 0, hint: '', hintCode: '' };
 }
@@ -38,6 +41,22 @@ function normalizePageState(raw) {
     error: String(raw.error || ''),
     code: String(raw.code || ''),
     translated: Number(raw.translated) || 0,
+  };
+}
+function normalizeStreamState(raw) {
+  const base = idleStream();
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    active: Boolean(raw.active),
+    site: String(raw.site || 'generic'),
+    label: String(raw.label || ''),
+    total: Number(raw.total) || 0,
+    done: Number(raw.done) || 0,
+    failed: Number(raw.failed) || 0,
+    pending: Number(raw.pending) || 0,
+    rows: Number(raw.rows) || 0,
+    error: String(raw.error || ''),
+    code: String(raw.code || ''),
   };
 }
 function normalizeNative(raw) {
@@ -93,6 +112,8 @@ const state = {
   videoMode: loadVideoMode(),
   page: idlePage(),
   pageBusy: false,
+  stream: idleStream(),
+  streamBusy: false,
   native: idleNative(),
   contentLive: idleContentLive(),
   live: idleLive(),
@@ -258,6 +279,14 @@ async function refreshPageState() {
   }
 }
 
+async function refreshStreamState() {
+  if (!state.contentReady) return;
+  const res = await sendToTab({ type: 'STREAM_GET_STATE' });
+  if (res && res.ok && res.state) {
+    state.stream = normalizeStreamState(res.state);
+  }
+}
+
 async function refreshVideoState() {
   if (!state.contentReady) return;
   const res = await sendToTab({ type: 'GET_VIDEO_STATE' });
@@ -327,6 +356,11 @@ function setView(view) {
     refreshLiveState().then(() => renderVideoChrome());
   } else {
     renderTextTools();
+    if (state.contentReady) {
+      refreshStreamState()
+        .then(() => renderTextTools())
+        .catch(() => undefined);
+    }
   }
 }
 
@@ -724,6 +758,61 @@ function renderTextTools() {
   setIcon(action, icon);
   progress.hidden = !showProgress;
   bar.style.width = `${Math.min(100, Math.max(0, progressPct))}%`;
+
+  const streamCard = $('streamCard');
+  const streamSub = $('streamCardSub');
+  const streamAction = $('streamToggle');
+  const stream = state.stream;
+  streamCard.classList.remove('is-active', 'has-error', 'is-disabled');
+  let streamText = '直播聊天、弹幕出现即译，覆盖原文';
+  let streamIcon = 'i-play';
+  let streamLabel = '开启实时跟译';
+  let streamDisabled = false;
+
+  if (!state.contentReady) {
+    streamCard.classList.add('is-disabled');
+    streamDisabled = true;
+    streamText = state.ensuring ? '正在连接当前页面…' : state.contentError || '当前页面不支持实时跟译';
+  } else if (state.streamBusy) {
+    streamCard.classList.add('is-active');
+    streamDisabled = true;
+    streamIcon = 'i-wave';
+    streamLabel = '正在处理';
+    streamText = stream.active ? '正在恢复原文…' : '正在开启实时跟译…';
+  } else if (stream.active) {
+    streamCard.classList.add('is-active');
+    streamIcon = 'i-stop';
+    streamLabel = '停止实时跟译并恢复原文';
+    if (stream.error) {
+      streamCard.classList.add('has-error');
+      streamText = `实时跟译已暂停：${stream.error}`;
+      streamLabel = '恢复原文并停止';
+    } else if (stream.done > 0) {
+      const queue = stream.pending > 0 ? ` · 队列 ${stream.pending}` : '';
+      streamText = `${stream.label || '实时跟译'} · 已译 ${stream.done} 条${queue}`;
+    } else if (stream.pending > 0 || stream.total > 0) {
+      streamText = `正在翻译 ${stream.pending || stream.total} 条…`;
+    } else if (stream.site === 'twitch' || stream.site === 'youtube') {
+      streamText = `${stream.label} · 等待聊天消息出现…`;
+    } else {
+      streamText = '已开启 · 新出现的文字会自动翻译并覆盖原文';
+    }
+  } else {
+    let host = '';
+    try {
+      host = new URL(state.tabUrl || '').hostname;
+    } catch {
+      host = '';
+    }
+    if (/(^|\.)twitch\.tv$/i.test(host)) streamText = 'Twitch 聊天边出现边译，覆盖原文';
+    else if (/(^|\.)youtube\.com$/i.test(host)) streamText = 'YouTube 直播聊天边出现边译，覆盖原文';
+  }
+
+  streamSub.textContent = streamText;
+  streamAction.disabled = streamDisabled;
+  streamAction.title = streamLabel;
+  streamAction.setAttribute('aria-label', streamLabel);
+  setIcon(streamAction, streamIcon);
   renderToolsNote();
 }
 
@@ -782,6 +871,47 @@ async function togglePageTranslation() {
   } else {
     state.page = idlePage();
     setToolsNote((res && res.error) || '整页翻译开启失败，请稍后重试');
+  }
+  renderTextTools();
+}
+
+async function toggleStreamTranslation() {
+  if (state.streamBusy) return;
+  if (!state.contentReady) {
+    const ok = await ensureContent();
+    renderTextTools();
+    if (!ok) return;
+  }
+
+  if (state.stream.active) {
+    state.streamBusy = true;
+    state.toolsNote = null;
+    renderTextTools();
+    const res = await sendToTab({ type: 'STREAM_TRANSLATE_STOP' });
+    state.streamBusy = false;
+    if (res && res.ok && res.state) {
+      state.stream = normalizeStreamState(res.state);
+      if (!state.contentReady) state.stream = idleStream();
+    } else {
+      setToolsNote((res && res.error) || '恢复原文失败，请刷新页面后重试');
+    }
+    renderTextTools();
+    return;
+  }
+
+  state.streamBusy = true;
+  state.toolsNote = null;
+  renderTextTools();
+  const res = await sendToTab({ type: 'STREAM_TRANSLATE_START' });
+  state.streamBusy = false;
+  if (res && res.ok && res.state) {
+    state.stream = normalizeStreamState(res.state);
+    if (state.stream.error) setToolsNote(state.stream.error);
+    else if (state.stream.site === 'generic' && state.stream.total === 0) {
+      setToolsNote('实时跟译已开启：页面新出现的文字会自动翻译并覆盖原文。', 'info');
+    }
+  } else {
+    setToolsNote((res && res.error) || '实时跟译开启失败，请稍后重试');
   }
   renderTextTools();
 }
@@ -1353,6 +1483,7 @@ function bindEvents() {
 
   $('selectionToggle').addEventListener('click', toggleSelectionSetting);
   $('pageToggle').addEventListener('click', togglePageTranslation);
+  $('streamToggle').addEventListener('click', toggleStreamTranslation);
 
   document.querySelectorAll('.mode-card').forEach((card) => {
     card.addEventListener('click', () => {
@@ -1426,8 +1557,9 @@ async function pollOnce() {
   if (state.pollBusy) return;
   state.pollBusy = true;
   try {
-    if (state.view === 'text' && state.page.active) {
-      await refreshPageState();
+    if (state.view === 'text' && (state.page.active || state.stream.active)) {
+      if (state.page.active) await refreshPageState();
+      if (state.stream.active) await refreshStreamState();
       renderTextTools();
     }
     if (Date.now() - (state.localSttCheckedAt || 0) > 2500) {
@@ -1513,7 +1645,10 @@ async function init() {
   renderEngineIndicators();
   updateTabDot();
 
-  if (state.contentReady) refreshPageState().then(renderTextTools).catch(() => undefined);
+  if (state.contentReady) {
+    refreshPageState().then(renderTextTools).catch(() => undefined);
+    refreshStreamState().then(renderTextTools).catch(() => undefined);
+  }
   startPolling();
 }
 

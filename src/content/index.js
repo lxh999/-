@@ -2,6 +2,7 @@ import cssText from './content.css';
 import { normalizeSettings } from '../shared/config.js';
 import { Overlay } from './overlay.js';
 import { PageTranslator } from './page-translator.js';
+import { StreamTranslator } from './stream-translator.js';
 import { SelectionTranslator } from './selection.js';
 import { CaptionController } from './captions.js';
 
@@ -127,6 +128,7 @@ import { CaptionController } from './captions.js';
 
   const overlay = new Overlay(stage, host);
   const pageTranslator = new PageTranslator({ store, translate, host });
+  const streamTranslator = new StreamTranslator({ store, translate });
   const selection = new SelectionTranslator({ stage, shadowRoot: shadow, host, store, translate });
   const captions = new CaptionController({ overlay, store, translate });
 
@@ -162,6 +164,9 @@ import { CaptionController } from './captions.js';
 
     PAGE_TRANSLATE_START: async () => {
       await ready;
+      if (streamTranslator.getState().active) {
+        return { ok: false, error: '实时跟译正在运行，请先停止它再开启整页翻译' };
+      }
       const state = pageTranslator.start();
       return { ok: true, state };
     },
@@ -171,6 +176,22 @@ import { CaptionController } from './captions.js';
     },
     PAGE_GET_STATE: async () => {
       return { ok: true, state: pageTranslator.getState() };
+    },
+
+    STREAM_TRANSLATE_START: async () => {
+      await ready;
+      if (pageTranslator.getState().active) {
+        return { ok: false, error: '整页翻译正在运行，请先停止它再开启实时跟译' };
+      }
+      const state = streamTranslator.start();
+      return { ok: true, state };
+    },
+    STREAM_TRANSLATE_STOP: async () => {
+      await ready;
+      return { ok: true, state: streamTranslator.restore() };
+    },
+    STREAM_GET_STATE: async () => {
+      return { ok: true, state: streamTranslator.getState() };
     },
 
     SHOW_SELECTION_CARD: async (message) => {

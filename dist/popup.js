@@ -192,7 +192,8 @@
     selection: "\u8FD9\u662F\u7528\u6237\u5728\u7F51\u9875\u4E0A\u9009\u4E2D\u7684\u6587\u672C\uFF0C\u53EF\u80FD\u662F\u53E5\u5B50\u3001\u6BB5\u843D\u3001\u6807\u9898\u6216\u83DC\u5355\u9879\uFF0C\u8BF7\u51C6\u786E\u3001\u81EA\u7136\u5730\u7FFB\u8BD1\u3002",
     page: "\u8FD9\u662F\u7F51\u9875\u6B63\u6587\u7684\u4E00\u4E2A\u6BB5\u843D\u6216\u754C\u9762\u6587\u6848\uFF0C\u8BF7\u4FDD\u6301\u672F\u8BED\u4E00\u81F4\u3001\u884C\u6587\u81EA\u7136\uFF1B\u6807\u9898\u548C\u6309\u94AE\u5C3D\u91CF\u7B80\u6D01\u3002",
     subtitle: "\u8FD9\u662F\u89C6\u9891\u5B57\u5E55\uFF0C\u53EF\u80FD\u662F\u4E00\u53E5\u53F0\u8BCD\u6216\u65C1\u767D\u3002\u8BF7\u8BD1\u5F97\u7B80\u77ED\u3001\u53E3\u8BED\u5316\u3001\u7B26\u5408\u8BED\u5883\uFF0C\u9002\u5408\u89C2\u4F17\u4E00\u773C\u8BFB\u5B8C\uFF1B\u4E0D\u8981\u6DFB\u52A0\u5F15\u53F7\u3001\u6CE8\u91CA\u3001\u8BF4\u8BDD\u4EBA\u6807\u7B7E\u6216\u539F\u6587\u3002",
-    live: "\u8FD9\u662F\u89C6\u9891\u5B9E\u65F6\u8BED\u97F3\u7684\u8BC6\u522B\u8F6C\u5199\uFF0C\u53EF\u80FD\u5305\u542B\u53E3\u8BED\u788E\u7247\u3001\u540C\u97F3\u9519\u8BCD\u548C\u65AD\u53E5\u95EE\u9898\u3002\u8BF7\u7ED3\u5408\u524D\u6587\u8BED\u5883\u987A\u8BD1\u6210\u81EA\u7136\u53E3\u8BED\uFF0C\u53E5\u5B50\u7B80\u77ED\uFF1B\u5982\u9047\u7EAF\u4E71\u7801\u6216\u4E0E\u8BB2\u8BDD\u65E0\u5173\u7684\u566A\u58F0\uFF0C\u8F93\u51FA\u7A7A\u5B57\u7B26\u4E32\u3002"
+    live: "\u8FD9\u662F\u89C6\u9891\u5B9E\u65F6\u8BED\u97F3\u7684\u8BC6\u522B\u8F6C\u5199\uFF0C\u53EF\u80FD\u5305\u542B\u53E3\u8BED\u788E\u7247\u3001\u540C\u97F3\u9519\u8BCD\u548C\u65AD\u53E5\u95EE\u9898\u3002\u8BF7\u7ED3\u5408\u524D\u6587\u8BED\u5883\u987A\u8BD1\u6210\u81EA\u7136\u53E3\u8BED\uFF0C\u53E5\u5B50\u7B80\u77ED\uFF1B\u5982\u9047\u7EAF\u4E71\u7801\u6216\u4E0E\u8BB2\u8BDD\u65E0\u5173\u7684\u566A\u58F0\uFF0C\u8F93\u51FA\u7A7A\u5B57\u7B26\u4E32\u3002",
+    stream: "\u8FD9\u662F\u76F4\u64AD\u804A\u5929\u3001\u5F39\u5E55\u6216\u8BC4\u8BBA\u533A\u91CC\u5FEB\u901F\u6EDA\u52A8\u7684\u77ED\u6D88\u606F\uFF0C\u53E3\u8BED\u5316\u3001\u788E\u7247\u591A\u3002\u8BF7\u8BD1\u5F97\u7B80\u77ED\u81EA\u7136\u3001\u7B26\u5408\u804A\u5929\u8BED\u5883\uFF1B\u4FDD\u7559 @\u7528\u6237\u540D\u3001\u8868\u60C5\u7B26\u53F7\u3001\u6570\u5B57\u548C\u94FE\u63A5\u539F\u6837\uFF0C\u4E0D\u8981\u5408\u5E76\u4E0D\u540C\u6761\u76EE\uFF0C\u4E5F\u4E0D\u8981\u6DFB\u52A0\u89E3\u91CA\u3002"
   };
   var AiError = class extends Error {
     constructor(message, { status = 0, code = "ai_error", fatal = false, cause } = {}) {
@@ -835,6 +836,9 @@ ${text}` : text;
   function idlePage() {
     return { active: false, total: 0, done: 0, failed: 0, error: "", code: "", translated: 0 };
   }
+  function idleStream() {
+    return { active: false, site: "generic", label: "", total: 0, done: 0, failed: 0, pending: 0, rows: 0, error: "", code: "" };
+  }
   function idleNative() {
     return { active: false, videos: 0, detected: false, segments: 0, startedAt: 0, hint: "", hintCode: "" };
   }
@@ -855,6 +859,22 @@ ${text}` : text;
       error: String(raw.error || ""),
       code: String(raw.code || ""),
       translated: Number(raw.translated) || 0
+    };
+  }
+  function normalizeStreamState(raw) {
+    const base = idleStream();
+    if (!raw || typeof raw !== "object") return base;
+    return {
+      active: Boolean(raw.active),
+      site: String(raw.site || "generic"),
+      label: String(raw.label || ""),
+      total: Number(raw.total) || 0,
+      done: Number(raw.done) || 0,
+      failed: Number(raw.failed) || 0,
+      pending: Number(raw.pending) || 0,
+      rows: Number(raw.rows) || 0,
+      error: String(raw.error || ""),
+      code: String(raw.code || "")
     };
   }
   function normalizeNative(raw) {
@@ -907,6 +927,8 @@ ${text}` : text;
     videoMode: loadVideoMode(),
     page: idlePage(),
     pageBusy: false,
+    stream: idleStream(),
+    streamBusy: false,
     native: idleNative(),
     contentLive: idleContentLive(),
     live: idleLive(),
@@ -1050,6 +1072,13 @@ ${text}` : text;
       state.page = normalizePageState(res.state);
     }
   }
+  async function refreshStreamState() {
+    if (!state.contentReady) return;
+    const res = await sendToTab({ type: "STREAM_GET_STATE" });
+    if (res && res.ok && res.state) {
+      state.stream = normalizeStreamState(res.state);
+    }
+  }
   async function refreshVideoState() {
     if (!state.contentReady) return;
     const res = await sendToTab({ type: "GET_VIDEO_STATE" });
@@ -1109,6 +1138,9 @@ ${text}` : text;
       refreshLiveState().then(() => renderVideoChrome());
     } else {
       renderTextTools();
+      if (state.contentReady) {
+        refreshStreamState().then(() => renderTextTools()).catch(() => void 0);
+      }
     }
   }
   function openSettings(section) {
@@ -1465,6 +1497,58 @@ ${text}` : text;
     setIcon(action, icon);
     progress.hidden = !showProgress;
     bar.style.width = `${Math.min(100, Math.max(0, progressPct))}%`;
+    const streamCard = $("streamCard");
+    const streamSub = $("streamCardSub");
+    const streamAction = $("streamToggle");
+    const stream = state.stream;
+    streamCard.classList.remove("is-active", "has-error", "is-disabled");
+    let streamText = "\u76F4\u64AD\u804A\u5929\u3001\u5F39\u5E55\u51FA\u73B0\u5373\u8BD1\uFF0C\u8986\u76D6\u539F\u6587";
+    let streamIcon = "i-play";
+    let streamLabel = "\u5F00\u542F\u5B9E\u65F6\u8DDF\u8BD1";
+    let streamDisabled = false;
+    if (!state.contentReady) {
+      streamCard.classList.add("is-disabled");
+      streamDisabled = true;
+      streamText = state.ensuring ? "\u6B63\u5728\u8FDE\u63A5\u5F53\u524D\u9875\u9762\u2026" : state.contentError || "\u5F53\u524D\u9875\u9762\u4E0D\u652F\u6301\u5B9E\u65F6\u8DDF\u8BD1";
+    } else if (state.streamBusy) {
+      streamCard.classList.add("is-active");
+      streamDisabled = true;
+      streamIcon = "i-wave";
+      streamLabel = "\u6B63\u5728\u5904\u7406";
+      streamText = stream.active ? "\u6B63\u5728\u6062\u590D\u539F\u6587\u2026" : "\u6B63\u5728\u5F00\u542F\u5B9E\u65F6\u8DDF\u8BD1\u2026";
+    } else if (stream.active) {
+      streamCard.classList.add("is-active");
+      streamIcon = "i-stop";
+      streamLabel = "\u505C\u6B62\u5B9E\u65F6\u8DDF\u8BD1\u5E76\u6062\u590D\u539F\u6587";
+      if (stream.error) {
+        streamCard.classList.add("has-error");
+        streamText = `\u5B9E\u65F6\u8DDF\u8BD1\u5DF2\u6682\u505C\uFF1A${stream.error}`;
+        streamLabel = "\u6062\u590D\u539F\u6587\u5E76\u505C\u6B62";
+      } else if (stream.done > 0) {
+        const queue = stream.pending > 0 ? ` \xB7 \u961F\u5217 ${stream.pending}` : "";
+        streamText = `${stream.label || "\u5B9E\u65F6\u8DDF\u8BD1"} \xB7 \u5DF2\u8BD1 ${stream.done} \u6761${queue}`;
+      } else if (stream.pending > 0 || stream.total > 0) {
+        streamText = `\u6B63\u5728\u7FFB\u8BD1 ${stream.pending || stream.total} \u6761\u2026`;
+      } else if (stream.site === "twitch" || stream.site === "youtube") {
+        streamText = `${stream.label} \xB7 \u7B49\u5F85\u804A\u5929\u6D88\u606F\u51FA\u73B0\u2026`;
+      } else {
+        streamText = "\u5DF2\u5F00\u542F \xB7 \u65B0\u51FA\u73B0\u7684\u6587\u5B57\u4F1A\u81EA\u52A8\u7FFB\u8BD1\u5E76\u8986\u76D6\u539F\u6587";
+      }
+    } else {
+      let host = "";
+      try {
+        host = new URL(state.tabUrl || "").hostname;
+      } catch {
+        host = "";
+      }
+      if (/(^|\.)twitch\.tv$/i.test(host)) streamText = "Twitch \u804A\u5929\u8FB9\u51FA\u73B0\u8FB9\u8BD1\uFF0C\u8986\u76D6\u539F\u6587";
+      else if (/(^|\.)youtube\.com$/i.test(host)) streamText = "YouTube \u76F4\u64AD\u804A\u5929\u8FB9\u51FA\u73B0\u8FB9\u8BD1\uFF0C\u8986\u76D6\u539F\u6587";
+    }
+    streamSub.textContent = streamText;
+    streamAction.disabled = streamDisabled;
+    streamAction.title = streamLabel;
+    streamAction.setAttribute("aria-label", streamLabel);
+    setIcon(streamAction, streamIcon);
     renderToolsNote();
   }
   async function toggleSelectionSetting() {
@@ -1519,6 +1603,44 @@ ${text}` : text;
     } else {
       state.page = idlePage();
       setToolsNote(res && res.error || "\u6574\u9875\u7FFB\u8BD1\u5F00\u542F\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+    }
+    renderTextTools();
+  }
+  async function toggleStreamTranslation() {
+    if (state.streamBusy) return;
+    if (!state.contentReady) {
+      const ok = await ensureContent();
+      renderTextTools();
+      if (!ok) return;
+    }
+    if (state.stream.active) {
+      state.streamBusy = true;
+      state.toolsNote = null;
+      renderTextTools();
+      const res2 = await sendToTab({ type: "STREAM_TRANSLATE_STOP" });
+      state.streamBusy = false;
+      if (res2 && res2.ok && res2.state) {
+        state.stream = normalizeStreamState(res2.state);
+        if (!state.contentReady) state.stream = idleStream();
+      } else {
+        setToolsNote(res2 && res2.error || "\u6062\u590D\u539F\u6587\u5931\u8D25\uFF0C\u8BF7\u5237\u65B0\u9875\u9762\u540E\u91CD\u8BD5");
+      }
+      renderTextTools();
+      return;
+    }
+    state.streamBusy = true;
+    state.toolsNote = null;
+    renderTextTools();
+    const res = await sendToTab({ type: "STREAM_TRANSLATE_START" });
+    state.streamBusy = false;
+    if (res && res.ok && res.state) {
+      state.stream = normalizeStreamState(res.state);
+      if (state.stream.error) setToolsNote(state.stream.error);
+      else if (state.stream.site === "generic" && state.stream.total === 0) {
+        setToolsNote("\u5B9E\u65F6\u8DDF\u8BD1\u5DF2\u5F00\u542F\uFF1A\u9875\u9762\u65B0\u51FA\u73B0\u7684\u6587\u5B57\u4F1A\u81EA\u52A8\u7FFB\u8BD1\u5E76\u8986\u76D6\u539F\u6587\u3002", "info");
+      }
+    } else {
+      setToolsNote(res && res.error || "\u5B9E\u65F6\u8DDF\u8BD1\u5F00\u542F\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
     }
     renderTextTools();
   }
@@ -2022,6 +2144,7 @@ ${text}` : text;
     });
     $("selectionToggle").addEventListener("click", toggleSelectionSetting);
     $("pageToggle").addEventListener("click", togglePageTranslation);
+    $("streamToggle").addEventListener("click", toggleStreamTranslation);
     document.querySelectorAll(".mode-card").forEach((card) => {
       card.addEventListener("click", () => {
         if (state.native.active || isLiveThisTab() || state.captionBusy || state.liveBusy) return;
@@ -2088,8 +2211,9 @@ ${text}` : text;
     if (state.pollBusy) return;
     state.pollBusy = true;
     try {
-      if (state.view === "text" && state.page.active) {
-        await refreshPageState();
+      if (state.view === "text" && (state.page.active || state.stream.active)) {
+        if (state.page.active) await refreshPageState();
+        if (state.stream.active) await refreshStreamState();
         renderTextTools();
       }
       if (Date.now() - (state.localSttCheckedAt || 0) > 2500) {
@@ -2164,7 +2288,10 @@ ${text}` : text;
     renderVideoPrefs();
     renderEngineIndicators();
     updateTabDot();
-    if (state.contentReady) refreshPageState().then(renderTextTools).catch(() => void 0);
+    if (state.contentReady) {
+      refreshPageState().then(renderTextTools).catch(() => void 0);
+      refreshStreamState().then(renderTextTools).catch(() => void 0);
+    }
     startPolling();
   }
   init().catch((error) => {

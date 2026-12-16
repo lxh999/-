@@ -45,6 +45,17 @@ const DICT = {
   'Live subtitles are working.': '实时字幕已经生效。',
   'This is a live subtitle test.': '这是一次实时字幕测试。',
   'Welcome back to the show.': '欢迎回到节目。',
+  // Live chat / stream feed
+  'Hello chat, welcome to the stream.': '你好聊天室，欢迎来到直播。',
+  'LOL -100k': '笑死 -10万',
+  'The quick brown fox': '敏捷的棕色狐狸',
+  'jumps over the lazy dog.': '跳过了懒狗。',
+  Aware: '知道了',
+  'FIRE THE FLOOR AGENTS Madge': '快把地板烧了，特工马奇',
+  'It will improve': '会好起来的',
+  'Live Feed': '实时动态',
+  'A recycled chat line appears here.': '这里出现了一条被复用的聊天消息。',
+  'Character data update on a live row.': '实时消息行发生了字符数据更新。',
 };
 
 const FALLBACK_PREFIX = '译：';
@@ -221,7 +232,8 @@ export async function startServer() {
       }
 
       // Static fixtures
-      const rel = decodeURIComponent(pathname.replace(/^\/+/, ''));
+      let rel =
+        pathname === '/xqc' ? 'twitch-chat.html' : decodeURIComponent(pathname.replace(/^\/+/, ''));
       if (!rel) rel = 'video.html';
       const filePath = path.resolve(fixturesDir, rel);
       if (!filePath.startsWith(fixturesDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Live Feed Test</title>
+    <style>
+      body { margin: 0; padding: 28px; font-family: "Segoe UI", Arial, sans-serif; background: #f7f3ea; color: #1b1712; }
+      header { display: flex; gap: 12px; align-items: center; margin-bottom: 18px; }
+      button { padding: 8px 14px; border-radius: 999px; border: 1.5px solid #1b1712; background: #ff5b2e; font-weight: 700; }
+      .row { padding: 10px 0; border-bottom: 1px solid rgba(27, 23, 18, 0.12); font-size: 18px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Live Feed</h1>
+      <button id="postBtn" type="button">Post comment</button>
+    </header>
+    <div id="feed">
+      <p class="row" id="static-line">Hello world</p>
+    </div>
+    <script>
+      window.__addComment = (text) => {
+        const p = document.createElement('p');
+        p.className = 'row';
+        p.textContent = text;
+        document.getElementById('feed').append(p);
+        return p;
+      };
+    </script>
+  </body>
+</html>

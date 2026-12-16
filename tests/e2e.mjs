@@ -614,6 +614,200 @@ try {
   popup = null;
 
   /* ================================================================ */
+  /*  Live stream translation (chat / fast scrolling content)         */
+  /* ================================================================ */
+
+  await step('live stream translation covers Twitch chat in place, batches new messages, handles recycled rows and restores', async () => {
+    const chatPage = await ctx.newPage();
+    await chatPage.goto(`${server.baseUrl}/xqc`);
+    await chatPage.bringToFront();
+    await sleep(450);
+    const chatTab = await getTabByUrl('/xqc');
+    popup = await openPopup(chatTab);
+    await popup.bringToFront();
+    await sleep(250);
+    assert.match(await popup.locator('#streamCardSub').innerText(), /直播聊天/);
+    assert.equal(await popup.locator('#streamToggle').isEnabled(), true);
+
+    const before = await logServer();
+    await popup.locator('#streamToggle').click();
+    await chatPage.waitForFunction(
+      () => {
+        const rows = Array.from(document.querySelectorAll('#chat-list .chat-line__message'));
+        if (rows.length < 6) return false;
+        return rows.slice(0, 6).every((row) => {
+          const spans = Array.from(row.querySelectorAll('[data-a-target="chat-message-text"]'));
+          return spans.length > 0 && spans.every((span) => /[\u4e00-\u9fff]/.test(span.textContent || ''));
+        });
+      },
+      null,
+      { timeout: 8000 },
+    );
+
+    const initial = await chatPage.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll('#chat-list .chat-line__message'));
+      return {
+        users: rows.map((row) => row.querySelector('.chat-author__display-name')?.textContent),
+        messages: rows.map((row) =>
+          Array.from(row.querySelectorAll('[data-a-target="chat-message-text"]')).map((span) => span.textContent),
+        ),
+        header: document.querySelector('.chat-header span')?.textContent,
+        button: document.getElementById('ui-btn')?.textContent,
+        footer: document.querySelector('.chat-footer div')?.textContent,
+        placeholder: document.getElementById('chat-input')?.getAttribute('placeholder'),
+        emote: rows[2]?.querySelector('.emote')?.getAttribute('aria-label'),
+      };
+    });
+    assert.deepEqual(initial.users, ['alice_name', 'Swagger_420', 'wade_cwn', 'lepaadre', 'Swagger_420', 'srujands']);
+    assert.deepEqual(initial.messages[0], ['你好聊天室，欢迎来到直播。']);
+    assert.deepEqual(initial.messages[1], ['笑死 -10万']);
+    assert.deepEqual(initial.messages[2], ['敏捷的棕色狐狸', ' 跳过了懒狗。']);
+    assert.deepEqual(initial.messages[3], ['知道了']);
+    assert.deepEqual(initial.messages[4], ['快把地板烧了，特工马奇']);
+    assert.deepEqual(initial.messages[5], ['会好起来的']);
+    assert.equal(initial.header, 'STREAM CHAT');
+    assert.equal(initial.button, 'Send message');
+    assert.equal(initial.footer, 'Only followers can chat');
+    assert.equal(initial.placeholder, 'Send a message');
+    assert.equal(initial.emote, 'Kappa');
+
+    const afterInitial = await logServer();
+    const initialRequests = afterInitial.chatRequests.slice(before.chatRequests.length);
+    assert.ok(initialRequests.length >= 1 && initialRequests.length <= 3, `expected batched initial chat requests, got ${initialRequests.length}`);
+    const initialTexts = initialRequests.flatMap((request) => request.texts);
+    assert.ok(initialTexts.includes('Hello chat, welcome to the stream.'));
+    assert.equal(initialTexts.includes('alice_name'), false, 'usernames must not be translated');
+    assert.equal(initialTexts.includes('STREAM CHAT'), false, 'chat chrome must not be translated');
+    assert.equal(initialTexts.includes('Send message'), false, 'buttons must not be translated');
+    assert.ok(initialRequests.every((request) => /直播聊天/.test(request.system)), 'stream requests should carry the chat guide');
+
+    // Burst of new messages: only a couple of upstream requests, and the newest message translates fast.
+    const beforeBurst = await logServer();
+    const burstStarted = Date.now();
+    await chatPage.evaluate(() => window.__burstChat(18));
+    await chatPage.waitForFunction(
+      () => {
+        const rows = document.querySelectorAll('#chat-list .chat-line__message');
+        const last = rows[rows.length - 1];
+        return rows.length >= 24 && (last?.querySelector('[data-a-target="chat-message-text"]')?.textContent || '').startsWith('译：Fast message 18:');
+      },
+      null,
+      { timeout: 5000 },
+    );
+    const burstElapsed = Date.now() - burstStarted;
+    assert.ok(burstElapsed < 5000, `burst translation took too long: ${burstElapsed}ms`);
+    const afterBurst = await logServer();
+    const burstRequests = afterBurst.chatRequests.slice(beforeBurst.chatRequests.length);
+    const burstTexts = burstRequests.flatMap((request) => request.texts).filter((text) => text.startsWith('Fast message'));
+    assert.ok(burstTexts.length >= 3, `expected visible burst messages to translate, got ${burstTexts.length}`);
+    assert.ok(burstTexts.length / burstRequests.length >= 2.5, `expected micro-batching, got ${burstTexts.length} texts in ${burstRequests.length} requests`);
+
+    // Scrolling back up lazily translates older messages that were off-screen when they arrived.
+    await chatPage.evaluate(() => {
+      document.getElementById('chat-list').scrollTop = 0;
+    });
+    await chatPage.waitForFunction(
+      () => {
+        const rows = Array.from(document.querySelectorAll('#chat-list .chat-line__message'));
+        const target = rows.find((row) => (row.querySelector('[data-a-target="chat-message-text"]')?.textContent || '').includes('Fast message 1:'));
+        return target && (target.querySelector('[data-a-target="chat-message-text"]')?.textContent || '').startsWith('译：Fast message 1:');
+      },
+      null,
+      { timeout: 5000 },
+    );
+
+    // Virtualized rows are reused by chat clients: both textContent replacement and characterData edits retranslate.
+    await chatPage.evaluate(() => window.__replaceRowText(0, 'A recycled chat line appears here.'));
+    await chatPage.waitForFunction(
+      () => document.querySelector('#chat-list .chat-line__message [data-a-target="chat-message-text"]')?.textContent === '这里出现了一条被复用的聊天消息。',
+      null,
+      { timeout: 5000 },
+    );
+    await chatPage.evaluate(() => window.__editRowText(1, 'Character data update on a live row.'));
+    await chatPage.waitForFunction(
+      () => {
+        const span = document.querySelectorAll('#chat-list .chat-line__message')[1]?.querySelector('[data-a-target="chat-message-text"]');
+        return span && span.textContent === '实时消息行发生了字符数据更新。';
+      },
+      null,
+      { timeout: 5000 },
+    );
+
+    await popup.waitForFunction(() => /已译\s+\d+\s+条/.test(document.getElementById('streamCardSub')?.textContent || ''), null, { timeout: 4000 });
+    await popup.bringToFront();
+    await sleep(200);
+    await popup.screenshot({ path: path.join(shotsDir, 'popup-stream-active.png') });
+    await chatPage.bringToFront();
+    await sleep(200);
+    await chatPage.screenshot({ path: path.join(shotsDir, 'twitch-chat-live.png') });
+    await popup.bringToFront();
+
+    await popup.locator('#streamToggle').click();
+    await popup.waitForFunction(() => /直播聊天、弹幕出现即译/.test(document.getElementById('streamCardSub')?.textContent || ''), null, { timeout: 5000 });
+    const restored = await chatPage.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll('#chat-list .chat-line__message'));
+      const pick = (index) => Array.from(rows[index].querySelectorAll('[data-a-target="chat-message-text"]')).map((span) => span.textContent);
+      return {
+        row0: pick(0),
+        row1: pick(1),
+        row2: pick(2),
+        row3: pick(3),
+        row4: pick(4),
+        row5: pick(5),
+      };
+    });
+    assert.deepEqual(restored.row0, ['A recycled chat line appears here.']);
+    assert.deepEqual(restored.row1, ['Character data update on a live row.']);
+    assert.deepEqual(restored.row2, ['The quick brown fox', ' jumps over the lazy dog.']);
+    assert.deepEqual(restored.row3, ['Aware']);
+    assert.deepEqual(restored.row4, ['FIRE THE FLOOR AGENTS Madge']);
+    assert.deepEqual(restored.row5, ['It will improve']);
+
+    await chatPage.evaluate(() => window.__pushChat('viewer_x', 'Live subtitles are working.'));
+    await sleep(400);
+    const afterStop = await chatPage.evaluate(() => {
+      const rows = document.querySelectorAll('#chat-list .chat-line__message');
+      return rows[rows.length - 1]?.querySelector('[data-a-target="chat-message-text"]')?.textContent;
+    });
+    assert.equal(afterStop, 'Live subtitles are working.');
+
+    await closePopup(popup);
+    popup = null;
+    await chatPage.close();
+  });
+
+  await step('live stream translation works as a generic page follower and restores original text', async () => {
+    const feedPage = await ctx.newPage();
+    await feedPage.goto(`${server.baseUrl}/stream-feed.html`);
+    await feedPage.bringToFront();
+    await sleep(350);
+    const feedTab = await getTabByUrl('/stream-feed.html');
+    popup = await openPopup(feedTab);
+    await popup.bringToFront();
+    await popup.locator('#streamToggle').click();
+    await feedPage.waitForFunction(() => document.getElementById('static-line')?.textContent === '你好，世界', null, { timeout: 6000 });
+
+    await feedPage.evaluate(() => window.__addComment('Live subtitles are working.'));
+    await feedPage.waitForFunction(
+      () => Array.from(document.querySelectorAll('#feed .row')).some((row) => row.textContent === '实时字幕已经生效。'),
+      null,
+      { timeout: 6000 },
+    );
+    const feedState = await feedPage.evaluate(() => ({
+      button: document.getElementById('postBtn')?.textContent,
+      rows: Array.from(document.querySelectorAll('#feed .row')).map((row) => row.textContent),
+    }));
+    assert.equal(feedState.button, 'Post comment');
+    assert.deepEqual(feedState.rows, ['你好，世界', '实时字幕已经生效。']);
+
+    await popup.locator('#streamToggle').click();
+    await feedPage.waitForFunction(() => document.getElementById('static-line')?.textContent === 'Hello world', null, { timeout: 4000 });
+    await closePopup(popup);
+    popup = null;
+    await feedPage.close();
+  });
+
+  /* ================================================================ */
   /*  YouTube-style DOM captions                                      */
   /* ================================================================ */
 

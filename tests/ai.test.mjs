@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   AiError,
   __internals,
+  buildTranslationMessages,
   chunkForFree,
   cleanTranscript,
   decodeEntities,
@@ -387,6 +388,37 @@ test('abort signals reject with AbortError', async () => {
       (error) => isAbortError(error),
     );
   });
+});
+
+test('stream domain uses a chat-specific prompt guide and keeps texts in order', () => {
+  const settings = normalizeSettings({ engine: 'ai', baseUrl: 'https://api.example.com/v1', apiKey: 'k', chatModel: 'm' });
+  const messages = buildTranslationMessages(settings, ['LOL -100k', 'Aware'], { domain: 'stream' });
+  assert.match(messages[0].content, /直播聊天/);
+  assert.match(messages[0].content, /口语/);
+  const payload = JSON.parse(messages[1].content.split('\n')[1]);
+  assert.deepEqual(payload.texts, ['LOL -100k', 'Aware']);
+});
+
+test('free engine runs stream batches concurrently while preserving order', async () => {
+  const settings = normalizeSettings({ engine: 'free', sourceLang: 'en', targetLang: 'zh-CN' });
+  const texts = ['Alpha one', 'Beta two', 'Gamma three', 'Delta four', 'Epsilon five'];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  await withFetch(
+    async (url) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      inFlight -= 1;
+      const q = new URL(String(url)).searchParams.get('q') || '';
+      return jsonResponse({ responseData: { translatedText: `译${q}` }, responseStatus: 200 });
+    },
+    async () => {
+      const result = await translateTexts(settings, texts, { domain: 'stream', concurrency: 4 });
+      assert.deepEqual(result, texts.map((text) => `译${text}`));
+    },
+  );
+  assert.ok(maxInFlight >= 2, `expected concurrent free requests, max in flight was ${maxInFlight}`);
 });
 
 test('testConnection reports success and failure samples', async () => {

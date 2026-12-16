@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "译幕 YIMU · AI 实时翻译",
   "short_name": "译幕",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "选中即译、整页翻译，更能为视频生成实时双语字幕：原生字幕翻译 + 标签页音频 AI 听译。",
   "minimum_chrome_version": "116",
   "icons": {

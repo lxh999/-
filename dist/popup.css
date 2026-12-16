@@ -1111,6 +1111,36 @@ input:focus-visible {
   color: var(--danger);
 }
 
+.tool-card-wide {
+  grid-column: 1 / -1;
+  min-height: 68px;
+  align-items: center;
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.tool-card-wide .tool-icon {
+  margin-top: 0;
+}
+
+.tool-card-wide .round-action {
+  margin-top: 0;
+}
+
+.tool-live-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--ink);
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  vertical-align: 1px;
+}
+
 .switch {
   position: relative;
   width: 32px;
