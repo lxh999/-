@@ -512,9 +512,26 @@ function setupContextMenu() {
   });
 }
 
+// The toolbar icon and the Alt+Shift+Y shortcut open the side panel instead of a native
+// popup window. Native extension popups are tiny owned top-level windows; on Windows 11
+// each of them can leave a ghost thumbnail behind in Task View / Alt+Tab after closing.
+function setupSidePanel() {
+  if (!chrome.sidePanel || typeof chrome.sidePanel.setPanelBehavior !== 'function') return;
+  try {
+    chrome.sidePanel
+      .setPanelBehavior({ openPanelOnActionClick: true })
+      .catch((error) => console.warn('[译幕] side panel behavior setup failed', error));
+  } catch (error) {
+    console.warn('[译幕] side panel API unavailable', error);
+  }
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   setupContextMenu();
+  setupSidePanel();
 });
+
+setupSidePanel();
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== 'yimu-translate-selection' || !tab || !Number.isInteger(tab.id)) return;

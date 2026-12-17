@@ -1392,9 +1392,19 @@ function setupContextMenu() {
     });
   });
 }
+function setupSidePanel() {
+  if (!chrome.sidePanel || typeof chrome.sidePanel.setPanelBehavior !== "function") return;
+  try {
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch((error) => console.warn("[\u8BD1\u5E55] side panel behavior setup failed", error));
+  } catch (error) {
+    console.warn("[\u8BD1\u5E55] side panel API unavailable", error);
+  }
+}
 chrome.runtime.onInstalled.addListener(() => {
   setupContextMenu();
+  setupSidePanel();
 });
+setupSidePanel();
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== "yimu-translate-selection" || !tab || !Number.isInteger(tab.id)) return;
   const text = String(info.selectionText || "").trim().slice(0, 2e3);

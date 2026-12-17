@@ -54,8 +54,10 @@ html,
 body {
   margin: 0;
   padding: 0;
-  width: 392px;
-  height: 596px;
+  width: 100%;
+  height: 100%;
+  min-width: 240px;
+  min-height: 420px;
   overflow: hidden;
   background: var(--paper);
 }
@@ -136,8 +138,10 @@ input:focus-visible {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: 392px;
-  height: 596px;
+  width: 100%;
+  height: 100%;
+  min-width: 240px;
+  min-height: 420px;
   overflow: hidden;
   background:
     radial-gradient(110% 52% at 100% 0%, rgba(255, 91, 46, 0.13), transparent 56%),
@@ -2475,6 +2479,38 @@ input:focus-visible {
   }
   50% {
     transform: scaleY(1);
+  }
+}
+
+@media (max-width: 319px) {
+  .topbar {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .view {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .lang-row .char-count {
+    display: none;
+  }
+
+  .lang-row .select-wrap {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .lang-row .select-wrap select {
+    width: 100%;
+    max-width: none;
+    padding-right: 20px;
+  }
+
+  .mode-grid,
+  .engine-grid {
+    grid-template-columns: 1fr;
   }
 }
 

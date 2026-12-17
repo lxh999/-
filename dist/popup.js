@@ -2433,6 +2433,7 @@ ${text}` : text;
     if (state.pollBusy) return;
     state.pollBusy = true;
     try {
+      await checkActiveTab();
       if (state.view === "text" && (state.page.active || state.stream.active)) {
         if (state.page.active) await refreshPageState();
         if (state.stream.active) await refreshStreamState();
@@ -2476,6 +2477,65 @@ ${text}` : text;
       state.injectable = false;
       state.siteLabel = "\u5F53\u524D\u9875\u9762";
     }
+  }
+  var tabCheckAt = 0;
+  var tabSyncPromise = null;
+  async function syncActiveTab() {
+    if (tabSyncPromise) return tabSyncPromise;
+    tabSyncPromise = (async () => {
+      state.contentReady = false;
+      state.contentError = "";
+      state.contentVersion = "";
+      state.manifestVersion = "";
+      state.contentStale = false;
+      state.page = idlePage();
+      state.stream = idleStream();
+      state.native = idleNative();
+      state.contentLive = idleContentLive();
+      state.videoError = "";
+      state.toolsNote = null;
+      state.live = idleLive();
+      await initTab();
+      renderUpdateBanner();
+      renderTextTools();
+      renderVideoChrome();
+      updateTabDot();
+      if (state.injectable) await ensureContent();
+      if (state.contentReady) {
+        await refreshVideoState().catch(() => void 0);
+        await refreshPageState().catch(() => void 0);
+        await refreshStreamState().catch(() => void 0);
+      }
+      await refreshLiveState().catch(() => void 0);
+      if (isLiveThisTab()) {
+        state.videoMode = "live";
+        saveVideoMode("live");
+      }
+      renderVideoChrome();
+      renderTextTools();
+      renderVideoPrefs();
+      updateTabDot();
+    })().finally(() => {
+      tabSyncPromise = null;
+    });
+    return tabSyncPromise;
+  }
+  async function checkActiveTab() {
+    if (document.hidden) return;
+    const now = Date.now();
+    if (now - tabCheckAt < 800) return;
+    tabCheckAt = now;
+    let tabs;
+    try {
+      tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    } catch {
+      return;
+    }
+    const tab = tabs && tabs[0];
+    if (!tab) return;
+    const url = tab.url || tab.pendingUrl || "";
+    if (tab.id === state.tabId && url === state.tabUrl) return;
+    await syncActiveTab();
   }
   async function init() {
     fillLanguageSelects();
